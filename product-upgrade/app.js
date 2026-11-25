@@ -61,18 +61,37 @@
     return v === 'voc' || v === 'results' ? v : 'pick';
   }
 
-  function setView(view, replace) {
+  function writeLiveUrl(view, replace) {
     const next = new URL(location.href);
-    if (isDemo()) next.searchParams.set('demo', '1');
-    if (liveMode || (AuthMode.isLocalLive && AuthMode.isLocalLive(location.hostname, location.search))) {
-      next.searchParams.set('live', '1');
-      next.searchParams.delete('demo');
+    if (isDemo()) {
+      next.searchParams.set('demo', '1');
+      next.searchParams.set('view', view);
+    } else if (Live && Live.restorableSearch) {
+      next.search = '?' + Live.restorableSearch({
+        live: true,
+        runId: liveRunId,
+        view,
+        keyword: DATA.lane.keyword,
+        market: DATA.lane.market,
+        lane: DATA.lane.id || searchParams().get('lane'),
+        currentSearch: location.search,
+      });
+    } else {
+      if (liveMode || (AuthMode.isLocalLive && AuthMode.isLocalLive(location.hostname, location.search))) {
+        next.searchParams.set('live', '1');
+        next.searchParams.delete('demo');
+      }
+      if (liveRunId) next.searchParams.set('run', liveRunId);
+      else next.searchParams.delete('run');
+      next.searchParams.set('view', view);
     }
-    if (liveRunId) next.searchParams.set('run', liveRunId);
-    else next.searchParams.delete('run');
-    next.searchParams.set('view', view);
     if (replace) history.replaceState({ view }, '', next);
     else history.pushState({ view }, '', next);
+    return next;
+  }
+
+  function setView(view, replace) {
+    writeLiveUrl(view, replace);
     renderAll(view);
   }
 
@@ -843,9 +862,9 @@
 
   async function loadLiveCatalog(token, opts = {}) {
     const q = searchParams();
-    const keyword = q.get('kw') || q.get('keyword') || DATA.lane.keyword;
-    const market = q.get('market') || DATA.lane.market || 'US';
-    const lane = q.get('lane') || '';
+    const keyword = opts.keyword || q.get('kw') || q.get('keyword') || DATA.lane.keyword;
+    const market = opts.market || q.get('market') || DATA.lane.market || 'US';
+    const lane = opts.lane || q.get('lane') || DATA.lane.id || '';
     if (!Live || !token) return false;
     const path = Live.catalogPath({ keyword, market, lane });
     const payload = await Live.request(path, { token, timeout: 60000 });
@@ -1052,21 +1071,22 @@
   }
 
   function applyDbRecords(packed) {
-    const points = (packed.points || []).map((row) => Live.mapPoint ? Live.mapPoint(row) : row).filter(Boolean);
-    const plans = (packed.plans || []).map((row) => Live.mapPlan ? Live.mapPlan(row) : row).filter(Boolean);
-    DATA.points = points.filter((p) => !p.is_user_added);
-    extraPoints = points.filter((p) => p.is_user_added || p.source === 'mine');
-    DATA.plans = plans.filter((p) => !p.is_user_added);
-    extraPlans = plans.filter((p) => p.is_user_added);
+    const split = (Live && Live.splitRunRecords)
+      ? Live.splitRunRecords(packed)
+      : { points: packed.points || [], extraPoints: [], plans: packed.plans || [], extraPlans: [] };
+    DATA.points = split.points;
+    extraPoints = split.extraPoints;
+    DATA.plans = split.plans;
+    extraPlans = split.extraPlans;
     checkedPoints.clear();
-    points.forEach((p) => checkedPoints.add(p.id));
-    aggregateDegraded = points.some((p) => p.evidence && p.evidence.degraded);
+    DATA.points.concat(extraPoints).forEach((p) => checkedPoints.add(p.id));
+    aggregateDegraded = DATA.points.concat(extraPoints).some((p) => p.evidence && p.evidence.degraded);
   }
 
-  async function restoreRun(runId) {
+  async function restoreRun(runId, packedAlready) {
     const loading = $('live-loading');
     if (loading) loading.textContent = '正在恢复上次运行…';
-    const packed = await Live.loadRun(supabaseClient, runId);
+    const packed = packedAlready || await Live.loadRun(supabaseClient, runId);
     if (!packed || !packed.run) {
       markLiveReady();
       renderAll('pick');
@@ -1077,6 +1097,9 @@
     liveRunId = run.id;
     if (run.keyword) DATA.lane.keyword = run.keyword;
     if (run.market) DATA.lane.market = run.market;
+    if (run.lane_id) DATA.lane.id = run.lane_id;
+    if (!Array.isArray(DATA.lane.tags)) DATA.lane.tags = [];
+    renderLane();
     selected.clear();
     const asins = run.asins || [];
     for (const a of asins) {
@@ -1106,29 +1129,28 @@
       } catch (_) {}
     }
     demoSelectionForStages.cache = selectedProducts();
-    const next = new URL(location.href);
-    next.searchParams.set('live', '1');
-    next.searchParams.set('run', liveRunId);
-    next.searchParams.delete('demo');
+    const plan = (Live && Live.planLiveBoot)
+      ? Live.planLiveBoot({ search: location.search, run })
+      : { view: run.status === 'done' ? 'results' : (run.status === 'pick' || run.status === 'failed' ? 'pick' : 'voc') };
+
+    function commitRestore(view) {
+      writeLiveUrl(view, true);
+      markLiveReady();
+      renderAll(view);
+    }
 
     if (run.status === 'done') {
       applyDbRecords(packed);
       DATA.vocTask.status = '完成';
       DATA.vocTask.stage = '完成';
-      next.searchParams.set('view', 'results');
-      history.replaceState({ view: 'results' }, '', next);
-      markLiveReady();
-      renderAll('results');
+      commitRestore('results');
       return;
     }
 
     if (run.status === 'aggregating' || (run.status === 'voc' && !ids.length)) {
       DATA.vocTask.status = '生成报告';
       DATA.vocTask.stage = '生成报告';
-      next.searchParams.set('view', 'voc');
-      history.replaceState({ view: 'voc' }, '', next);
-      markLiveReady();
-      renderAll('voc');
+      commitRestore('voc');
       setVocNotice('正在根据已有报告汇总…');
       const ready = tasks.filter((t) => t.report_path || t.reportPath);
       if (ready.length) await aggregateFromReports(ready);
@@ -1139,19 +1161,13 @@
     if (run.status === 'voc') {
       DATA.vocTask.status = '排队中';
       DATA.vocTask.stage = '排队中';
-      next.searchParams.set('view', 'voc');
-      history.replaceState({ view: 'voc' }, '', next);
-      markLiveReady();
-      renderAll('voc');
+      commitRestore('voc');
       const latest = ids[ids.length - 1];
       if (latest) await pollVocTask(latest);
       return;
     }
 
-    next.searchParams.set('view', 'pick');
-    history.replaceState({ view: 'pick' }, '', next);
-    markLiveReady();
-    renderAll('pick');
+    commitRestore(plan.view || 'pick');
   }
 
   async function boot() {
@@ -1196,10 +1212,32 @@
     liveMode = true;
     const runId = searchParams().get('run');
     try {
-      await loadLiveCatalog(session.access_token, { preserveSelection: !!runId });
       if (runId) {
-        await restoreRun(runId);
+        if (loading) loading.textContent = '正在恢复上次运行…';
+        const packed = await Live.loadRun(supabaseClient, runId);
+        const plan = Live.planLiveBoot({ search: location.search, run: packed && packed.run });
+        if (!packed || !packed.run) {
+          setVocNotice('找不到这次运行，已回到选品。');
+          const kw = searchParams().get('kw') || searchParams().get('keyword');
+          if (kw) await loadLiveCatalog(session.access_token);
+          markLiveReady();
+          renderAll('pick');
+          return;
+        }
+        if (packed.run.keyword) DATA.lane.keyword = packed.run.keyword;
+        if (packed.run.market) DATA.lane.market = packed.run.market;
+        if (packed.run.lane_id) DATA.lane.id = packed.run.lane_id;
+        if (!plan.skipCatalog) {
+          try {
+            await loadLiveCatalog(session.access_token, Object.assign({ preserveSelection: true }, plan.catalog || {}));
+          } catch (err) {
+            const host = document.querySelector('.shell');
+            if (host) host.insertAdjacentHTML('afterbegin', '<p class="msg">载入商品目录失败：' + esc(err.message) + '</p>');
+          }
+        }
+        await restoreRun(runId, packed);
       } else {
+        await loadLiveCatalog(session.access_token);
         const view = searchParams().get('view');
         if (view === 'voc' || view === 'results') setView('pick', true);
         else renderAll('pick');
@@ -1208,9 +1246,9 @@
     } catch (err) {
       if (loading) loading.textContent = '载入失败：' + (err.message || err);
       const host = document.querySelector('.shell');
-      if (host) host.insertAdjacentHTML('afterbegin', '<p class="msg">载入商品目录失败：' + esc(err.message) + '</p>');
+      if (host) host.insertAdjacentHTML('afterbegin', '<p class="msg">载入失败：' + esc(err.message) + '</p>');
       markLiveReady();
-      renderAll('pick');
+      renderAll(searchParams().get('run') ? (searchParams().get('view') || 'pick') : 'pick');
     }
   }
 

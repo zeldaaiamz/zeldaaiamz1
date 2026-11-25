@@ -265,3 +265,11 @@ Hongyan 在本对话亲自说「上线」之后，才应执行：
 - 复现调用：7561 + 3472 token，约 ¥0.0085
 - 正式重汇总：两次（首次仍需修复提示）3122+3742 与 4476+2987 token，约 ¥0.0150
 - 合计约 **¥0.023**，0 SIF。未推 main / Pages。
+
+## 2026-11-25 21:14 直播测试 #4a：仅 run 的 URL 无法恢复结果（未上线）
+
+打开 `?live=1&run=5ad1fe35-…&view=results`（不带 kw/market/lane）会落到选品页，并报「载入商品目录失败：关键词或站点不正确」，h1 为空。
+
+根因：`boot()` 先调 `loadLiveCatalog()`（从 URL 取关键词），失败就进 catch，根本不会 `restoreRun`。
+
+修复：先按 run 记录恢复；status=done 或 VOC 进度时不请求目录；选品阶段才用 run 上的 keyword/market/lane 拉目录。应用写出的 URL 仅凭 run id 即可恢复；用户自建改进点和重新生成的方案会一并还原。本地 commit，未推、未改服务。

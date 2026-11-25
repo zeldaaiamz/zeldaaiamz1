@@ -105,8 +105,10 @@ async def body_text(page):
     return await page.locator('body').inner_text()
 
 
-async def attach_routes(page, catalog_delay=0.0):
+async def attach_routes(page, catalog_delay=0.0, seed_db=None):
+    page._catalog_hits = 0
     async def catalog(route):
+        page._catalog_hits = getattr(page, '_catalog_hits', 0) + 1
         if catalog_delay:
             await asyncio.sleep(catalog_delay)
         await route.fulfill(
@@ -149,9 +151,12 @@ async def attach_routes(page, catalog_delay=0.0):
     await page.route(re.compile(r'https://47\.98\.137\.124/api/product-upgrade/aggregate'), aggregate)
 
     await page.add_init_script('window.__PU_POLL_MS = 350;')
+    if seed_db:
+        payload = json.dumps(seed_db, ensure_ascii=False)
+        await page.add_init_script('localStorage.setItem("__PU_E2E_DB", ' + json.dumps(payload) + ');')
 
 
-async def new_page(browser, catalog_delay=0.0):
+async def new_page(browser, catalog_delay=0.0, seed_db=None):
     ctx = await browser.new_context(viewport={'width': 1280, 'height': 900})
     page = await ctx.new_page()
     logs = []
@@ -159,7 +164,7 @@ async def new_page(browser, catalog_delay=0.0):
     page.on('pageerror', lambda e: logs.append({'type': 'pageerror', 'text': str(e)}))
     page._e2e_logs = logs
     page._e2e_ctx = ctx
-    await attach_routes(page, catalog_delay=catalog_delay)
+    await attach_routes(page, catalog_delay=catalog_delay, seed_db=seed_db)
     return page
 
 
@@ -353,6 +358,30 @@ async def run_all_reused(page):
         'run=' in url2 and '挂钩不稳' in text2 and 'view=results' in url2 and not hits,
         url=url2, hits=hits, cards_in_dom=cards_after,
     )
+    # run-id-only URL (no kw/market/lane) must restore results without a catalog call
+    import re as _re
+    m = _re.search(r'[?&]run=([^&]+)', url2 or '')
+    run_id = m.group(1) if m else None
+    if run_id:
+        page._catalog_hits = 0
+        only = 'http://127.0.0.1:8777/product-upgrade/?live=1&run=' + run_id + '&view=results'
+        await page.goto(only, wait_until='domcontentloaded', timeout=60000)
+        await page.wait_for_selector('body.live-ready', timeout=20000)
+        await page.wait_for_selector('#view-results:not([hidden]) #points .point', timeout=20000)
+        text3 = await body_text(page)
+        hits3 = visible_text_ok(text3)
+        title = await page.locator('#lane-title').inner_text()
+        results_vis = await page.locator('#view-results:not([hidden])').count()
+        await shot(page, 'live-e2e-14-run-only-after-submit.png')
+        record(
+            'all_reused_run_only_url',
+            results_vis and '挂钩不稳' in text3 and '载入商品目录失败' not in text3
+            and '关键词或站点不正确' not in text3 and 'stain glass' in title.lower()
+            and page._catalog_hits == 0 and not hits3,
+            url=page.url, catalog_hits=page._catalog_hits, title=title, hits=hits3,
+        )
+    else:
+        record('all_reused_run_only_url', False, url=url2, reason='could not parse run id')
     await page._e2e_ctx.close()
 
 
@@ -451,6 +480,80 @@ async def run_mixed(browser):
     await page._e2e_ctx.close()
 
 
+SEED_RUN_ID = '5ad1fe35-2534-48ec-8785-d1fcfa607564'
+SEED_DB = {
+    'runs': {
+        SEED_RUN_ID: {
+            'id': SEED_RUN_ID,
+            'user_id': '11111111-1111-4111-8111-111111111111',
+            'keyword': 'stain glass puzzle suncatcher',
+            'market': 'US',
+            'lane_id': '2e14d6a36a08021128a6f819110444ed',
+            'asins': ['B0H1C51SR2'],
+            'voc_task_ids': ['d193603b-reuse-0001'],
+            'status': 'done',
+            'failed_asins': [],
+        }
+    },
+    'points': {
+        SEED_RUN_ID: [
+            {'id': 'voc-1', 'run_id': SEED_RUN_ID, 'source': 'voc', 'need_type': 'improve', 'urgency': 'high', 'ease': 'easy', 'title': '挂钩不稳', 'basis': '报告摘要：挂钩松动', 'quotes': ['hook loose'], 'evidence': {'mentionShare': 22}, 'is_user_added': False, 'sort_rank': 1},
+            {'id': 'ai-1', 'run_id': SEED_RUN_ID, 'source': 'ai', 'need_type': 'feature_add', 'urgency': 'mid', 'ease': 'mid', 'title': '增加窗吸配套件', 'basis': '模型根据摘要判断', 'quotes': [], 'evidence': {}, 'is_user_added': False, 'sort_rank': 2},
+            {'id': 'mine-9', 'run_id': SEED_RUN_ID, 'source': 'mine', 'need_type': 'improve', 'urgency': 'mid', 'ease': 'mid', 'title': '窗框容易刮花', 'basis': '我添加的观察', 'quotes': [], 'evidence': {}, 'is_user_added': True, 'sort_rank': 3},
+        ]
+    },
+    'plans': {
+        SEED_RUN_ID: [
+            {'id': 'plan-r1', 'run_id': SEED_RUN_ID, 'cost_tier': '低', 'cost_order': 1, 'title': '重新生成：加固挂钩方案', 'note': '按当前勾选点重新生成', 'changes': ['双层挂钩'], 'solves': ['voc-1'], 'is_user_added': False},
+            {'id': 'plan-u1', 'run_id': SEED_RUN_ID, 'cost_tier': '中', 'cost_order': 2, 'title': '我添加的方案', 'note': '我添加的方案', 'changes': ['加护垫'], 'solves': ['mine-9'], 'is_user_added': True},
+        ]
+    },
+    'vocPoll': 0,
+    'rpcCalls': [],
+    'reuseTasks': [{
+        'id': 'd193603b-reuse-0001',
+        'asins': 'B0H1C51SR2',
+        'status': '完成',
+        'reviews_per_asin': 100,
+        'review_scope': 'include_variants',
+        'report_path': 'reports/d193603b-reuse-0001.html',
+        'collected_count': 30,
+        'duplicate_of': None,
+    }],
+}
+
+
+async def run_only_url(browser):
+    page = await new_page(browser, catalog_delay=0.0, seed_db=SEED_DB)
+    only = 'http://127.0.0.1:8777/product-upgrade/?live=1&run=' + SEED_RUN_ID + '&view=results'
+    await page.goto(only, wait_until='domcontentloaded', timeout=60000)
+    await page.wait_for_selector('body.live-ready', timeout=20000)
+    await page.wait_for_selector('#view-results:not([hidden]) #points .point', timeout=20000)
+    text = await body_text(page)
+    hits = visible_text_ok(text)
+    title = await page.locator('#lane-title').inner_text()
+    points = await page.locator('#points').inner_text()
+    plans = await page.locator('#plans').inner_text()
+    await shot(page, 'live-e2e-15-run-only-seeded.png')
+    record(
+        'run_only_url_restores_results',
+        await page.locator('#view-results:not([hidden])').count()
+        and '挂钩不稳' in points
+        and '窗框容易刮花' in points
+        and '重新生成：加固挂钩方案' in plans
+        and '我添加的方案' in plans
+        and '载入商品目录失败' not in text
+        and '关键词或站点不正确' not in text
+        and 'stain glass' in title.lower()
+        and page._catalog_hits == 0
+        and not hits,
+        url=page.url, catalog_hits=page._catalog_hits, title=title, hits=hits,
+        points_head=points[:200], plans_head=plans[:200],
+    )
+    await page._e2e_ctx.close()
+
+
+
 async def main():
     grep_issues = grep_live_paths()
     record('grep_no_ungarded_shili_in_live_paths', not grep_issues, issues=grep_issues)
@@ -460,6 +563,7 @@ async def main():
         page = await run_flash_and_pick(browser)
         await run_all_reused(page)
         await run_mixed(browser)
+        await run_only_url(browser)
         await browser.close()
 
     report = {

@@ -252,10 +252,81 @@
     };
   }
 
+
+  function queryOf(search) {
+    const q = String(search || '');
+    return new URLSearchParams(q.startsWith('?') ? q.slice(1) : q);
+  }
+
+  function planLiveBoot({ search, run } = {}) {
+    const q = queryOf(search);
+    const runId = q.get('run');
+    const fromUrl = {
+      keyword: q.get('kw') || q.get('keyword') || '',
+      market: q.get('market') || '',
+      lane: q.get('lane') || '',
+    };
+    if (!runId) {
+      return {
+        loadRun: false,
+        skipCatalog: false,
+        runId: null,
+        view: 'pick',
+        catalog: {
+          keyword: fromUrl.keyword,
+          market: fromUrl.market || 'US',
+          lane: fromUrl.lane,
+        },
+      };
+    }
+    if (!run) {
+      return { loadRun: true, skipCatalog: true, runId, view: null, catalog: null };
+    }
+    const catalog = {
+      keyword: fromUrl.keyword || run.keyword || '',
+      market: fromUrl.market || run.market || 'US',
+      lane: fromUrl.lane || run.lane_id || '',
+    };
+    const ids = run.voc_task_ids || [];
+    if (run.status === 'done') {
+      return { loadRun: true, skipCatalog: true, runId, view: 'results', catalog };
+    }
+    if (run.status === 'aggregating' || run.status === 'voc') {
+      return { loadRun: true, skipCatalog: true, runId, view: 'voc', catalog };
+    }
+    return { loadRun: true, skipCatalog: false, runId, view: 'pick', catalog };
+  }
+
+  function restorableSearch({ live, runId, view, keyword, market, lane, currentSearch } = {}) {
+    const next = queryOf(currentSearch);
+    if (live) {
+      next.set('live', '1');
+      next.delete('demo');
+    }
+    if (runId) next.set('run', String(runId));
+    else next.delete('run');
+    if (view) next.set('view', view);
+    if (keyword) next.set('kw', keyword);
+    if (market) next.set('market', market);
+    if (lane) next.set('lane', lane);
+    return next.toString();
+  }
+
+  function splitRunRecords(packed) {
+    const points = ((packed && packed.points) || []).map(mapPoint).filter(Boolean);
+    const plans = ((packed && packed.plans) || []).map(mapPlan).filter(Boolean);
+    return {
+      points: points.filter((p) => !p.is_user_added),
+      extraPoints: points.filter((p) => p.is_user_added || p.source === 'mine'),
+      plans: plans.filter((p) => !p.is_user_added),
+      extraPlans: plans.filter((p) => p.is_user_added),
+    };
+  }
+
   root.ProductUpgradeLive = {
     apiBase, request, catalogPath, extractSummaries, asinsOf, isReusableTask, reuseFromTasks, reuseMap,
     submitVoc, fetchTask, downloadReport, saveRun, updateRun, replacePoints, insertPoint, replacePlans, insertPlan, loadRun,
-    mapPoint, mapPlan,
+    mapPoint, mapPlan, planLiveBoot, restorableSearch, splitRunRecords,
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);
 
