@@ -2,7 +2,7 @@
 
 时间：2026-11-25 19:25（Asia/Shanghai）  
 分支：`proto/product-upgrade`（worktree `/workspace/wt-product-upgrade`）  
-对照：`origin/main` 仍为 `97c0e0e`，**未 push、未合并、未发布 GitHub Pages、未改线上 root-finder 前端。**
+本分支起点是当时的 main `97c0e0e`。**本地 `origin/main` 现已前进到 `be65698`**（「赛道流量趋势」Tab 已上线）。本分支 **未 rebase、未 push、未合并、未发布 GitHub Pages、未改线上 root-finder 前端。** 上线前必须先 rebase/merge 到当前 main，以免覆盖流量趋势改动。
 
 依据：`product-upgrade/TEST_PLAN.md`。证据截图：`/workspace/product-upgrade-preview/test/`。
 
@@ -145,7 +145,7 @@
 
 ## 分支与提交
 
-计划在本地提交本报告之后的 commit。此前原型提交（均未推送）：
+本地提交：`24bb522`（接通后台与测试；另有清理 `__pycache__` 的后续提交）。此前原型提交（均未推送）：
 
 - `058c3f8` 页面原型
 - `4ae9687` 急需度/难度排序
@@ -191,7 +191,7 @@
 
 Hongyan 在本对话亲自说「上线」之后，才应执行：
 
-1. 把 `proto/product-upgrade` rebase/merge 进 `zeldaaiamz1` 的 **main**。
+1. 先把 `proto/product-upgrade` rebase 到当前 main（至少 `be65698`，含已上线的「赛道流量趋势」），解决可能的冲突后再 merge 进 **main**。
 2. **push** 到 `zeldaaiamz/zeldaaiamz1`，让 GitHub Pages 发布：
    - `https://zeldaaiamz.github.io/zeldaaiamz1/product-upgrade/`
    - 总站「切换工具」出现「产品升级」

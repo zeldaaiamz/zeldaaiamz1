@@ -24,3 +24,5 @@ id_ed25519
 *.pem
 *.key
 密钥库.md
+__pycache__/
+*.pyc
