@@ -193,19 +193,24 @@
   let extraPlans = loadExtra(STORAGE_PLANS, []);
   let planSet = 0;
   const checkedPoints = new Set(DATA.points.map((p) => p.id));
+  let pointFilter = 'all';
 
-  // 正式流水线：汇总提示词（aggregation prompt）需为每个改进点输出 urgency（高/中/低）
-  // 与 ease（易/中/难）。VOC 点应附带 mentionShare / negativeShare 作为急需度依据；
-  // AI 点附判断理由。前端按急需度降序、同档内改进难度升序排列。本原型用示例字段，不调用模型。
+  // 正式流水线：汇总提示词（aggregation prompt）需为每个改进点输出：
+  //   urgency（高/中/低）、ease（易/中/难）、needType（feature_add | improve）。
+  // VOC 点应附带 mentionShare / negativeShare 作为急需度依据；AI 点附判断理由。
+  // VOC 需求全部返回、全部展示，不要截断为 3 条；前端按急需度降序、同档内改进难度升序排列。
+  // feature_add（新增功能）在清单和方案标签上标红。本原型用示例字段，不调用模型。
   const URGENCY_RANK = { high: 3, mid: 2, low: 1 };
   const EASE_RANK = { easy: 1, mid: 2, hard: 3 };
   const URGENCY_LABEL = { high: '高', mid: '中', low: '低' };
   const EASE_LABEL = { easy: '易', mid: '中', hard: '难' };
+  const TYPE_LABEL = { feature_add: '新增功能', improve: '改进现有' };
 
   function normalizePoint(p) {
     const urgency = URGENCY_RANK[p.urgency] ? p.urgency : 'mid';
     const ease = EASE_RANK[p.ease] ? p.ease : 'mid';
-    return { ...p, urgency, ease };
+    const needType = p.needType === 'feature_add' ? 'feature_add' : 'improve';
+    return { ...p, urgency, ease, needType, needTypeLabel: TYPE_LABEL[needType] };
   }
 
   function allPoints() {
@@ -240,18 +245,46 @@
     return allPoints().find((p) => p.id === id);
   }
 
+  function pointMatchesFilter(p) {
+    if (pointFilter === 'voc') return p.source === 'voc';
+    if (pointFilter === 'ai') return p.source === 'ai';
+    if (pointFilter === 'feature_add') return p.needType === 'feature_add';
+    return true;
+  }
+
+  function renderPointFilters(all) {
+    const el = $('point-filters');
+    if (!el) return;
+    const vocN = all.filter((p) => p.source === 'voc').length;
+    const aiN = all.filter((p) => p.source === 'ai').length;
+    const addN = all.filter((p) => p.needType === 'feature_add').length;
+    const tabs = [
+      { id: 'all', label: `全部 ${all.length}` },
+      { id: 'voc', label: `VOC ${vocN}` },
+      { id: 'ai', label: `AI ${aiN}` },
+      { id: 'feature_add', label: `新增功能 ${addN}`, extra: 'filter-add' },
+    ];
+    el.innerHTML = tabs.map((t) => (
+      `<button type="button" class="${t.extra || ''}" data-filter="${t.id}" aria-pressed="${String(pointFilter === t.id)}">${esc(t.label)}</button>`
+    )).join('');
+  }
+
   function renderPoints() {
-    const list = sortedPoints();
-    $('points').innerHTML = list.map((p, i) => {
+    const all = sortedPoints();
+    renderPointFilters(all);
+    const list = all.filter(pointMatchesFilter);
+    $('points').innerHTML = list.map((p) => {
       const quotes = (p.quotes || []).map((q) => `<li>“${esc(q)}”</li>`).join('');
       const sourceClass = p.source === 'ai' ? 'ai' : p.source === 'mine' ? 'warn' : 'pass';
       const evidence = urgencyEvidence(p);
-      const rank = i + 1;
-      return `<article class="point">
+      const rank = all.indexOf(p) + 1; // keep global priority number when filtering
+      const isAdd = p.needType === 'feature_add';
+      return `<article class="point${isAdd ? ' feature-add' : ''}">
         <div class="point-rank" aria-label="优先级 ${rank}">${rank}</div>
         <label><input type="checkbox" data-point="${esc(p.id)}" ${checkedPoints.has(p.id) ? 'checked' : ''} aria-label="选择改进点 ${esc(p.title)}"></label>
         <div>
           <div class="point-meta">
+            <span class="badge ${isAdd ? 'feature-add' : 'improve'}">${esc(p.needTypeLabel)}</span>
             <span class="badge ${sourceClass}">${esc(p.sourceLabel)}</span>
             <span class="badge urgency-${esc(p.urgency)}">急需度 ${esc(URGENCY_LABEL[p.urgency])}</span>
             <span class="badge ease-${esc(p.ease)}">改进难度 ${esc(EASE_LABEL[p.ease])}</span>
@@ -262,7 +295,7 @@
           ${quotes ? `<ul class="quotes">${quotes}</ul>` : ''}
         </div>
       </article>`;
-    }).join('') || '<p class="hint">还没有改进点。</p>';
+    }).join('') || '<p class="hint">当前筛选下没有改进点。</p>';
   }
 
   function renderPlans() {
@@ -270,7 +303,9 @@
       const solves = (plan.solves || []).map((id) => {
         const p = pointById(id);
         const on = checkedPoints.has(id);
-        return `<span class="badge ${on ? 'pass' : 'muted'}">${esc(p ? p.title : id)}</span>`;
+        const isAdd = p && p.needType === 'feature_add';
+        const cls = isAdd ? `feature-add${on ? '' : ' off'}` : (on ? 'pass' : 'muted');
+        return `<span class="badge ${cls}">${esc(p ? p.title : id)}</span>`;
       }).join('');
       const changes = (plan.changes || []).map((c) => `<li>${esc(c)}</li>`).join('');
       return `<article class="plan">
@@ -287,7 +322,13 @@
     $('point-form-slot').innerHTML = `
       <form class="inline-form" id="point-form">
         <div class="field"><label for="point-title">观察标题</label><input id="point-title" required maxlength="80" placeholder="例如：礼物盒里没有挂绳"></div>
-        <div class="form-row">
+        <div class="form-row triple">
+          <div class="field"><label for="point-type">需求类型</label>
+            <select id="point-type" required>
+              <option value="improve" selected>改进现有</option>
+              <option value="feature_add">新增功能</option>
+            </select>
+          </div>
           <div class="field"><label for="point-urgency">急需度</label>
             <select id="point-urgency" required>
               <option value="high">高</option>
@@ -323,6 +364,8 @@
         quotes: $('point-quote').value.trim() ? [$('point-quote').value.trim()] : [],
         urgency: $('point-urgency').value,
         ease: $('point-ease').value,
+        needType: $('point-type').value,
+        needTypeLabel: TYPE_LABEL[$('point-type').value] || '改进现有',
       };
       extraPoints.push(item);
       checkedPoints.add(item.id);
@@ -413,6 +456,12 @@
     };
     $('open-report-voc').onclick = openReport;
     $('open-report-done').onclick = openReport;
+    $('point-filters').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-filter]');
+      if (!b) return;
+      pointFilter = b.dataset.filter;
+      renderPoints();
+    });
     $('add-point-btn').onclick = showPointForm;
     $('add-plan-btn').onclick = showPlanForm;
     $('regen-plans').onclick = () => {

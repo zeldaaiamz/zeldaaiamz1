@@ -436,7 +436,10 @@ window.PRODUCT_UPGRADE_DEMO = {
       "negativeShare": 28,
       "urgencyNote": "提及率 24%，差评中约 28% 提到拼完后散开或掉块。",
       "easeNote": "需要调整咬合公差或背板，比改文案难，但不必换色料。",
-      "examplePriority": true
+      "examplePriority": true,
+      "needType": "improve",
+      "needTypeLabel": "改进现有",
+      "exampleNeedType": true
     },
     {
       "id": "voc-2",
@@ -454,7 +457,10 @@ window.PRODUCT_UPGRADE_DEMO = {
       "negativeShare": 34,
       "urgencyNote": "提及率 19%，差评中约 34% 提到吸盘不牢或整幅掉落。",
       "easeNote": "更换承重挂钩或吸盘即可，不必改拼图本体。",
-      "examplePriority": true
+      "examplePriority": true,
+      "needType": "improve",
+      "needTypeLabel": "改进现有",
+      "exampleNeedType": true
     },
     {
       "id": "voc-3",
@@ -472,7 +478,10 @@ window.PRODUCT_UPGRADE_DEMO = {
       "negativeShare": 17,
       "urgencyNote": "提及率 13%，差评中约 17% 提到日照下发白、和主图不符。",
       "easeNote": "要换耐候色料或基材，涉及供应链，周期较长。",
-      "examplePriority": true
+      "examplePriority": true,
+      "needType": "improve",
+      "needTypeLabel": "改进现有",
+      "exampleNeedType": true
     },
     {
       "id": "voc-4",
@@ -490,7 +499,178 @@ window.PRODUCT_UPGRADE_DEMO = {
       "negativeShare": 11,
       "urgencyNote": "提及率 8%，差评中约 11% 提到说明书不清、首次拼装过久。",
       "easeNote": "重写说明书、标正反面和编号即可，改动成本低。",
-      "examplePriority": true
+      "examplePriority": true,
+      "needType": "improve",
+      "needTypeLabel": "改进现有",
+      "exampleNeedType": true
+    },
+    {
+      "id": "voc-5",
+      "source": "voc",
+      "sourceLabel": "来自 VOC",
+      "needType": "improve",
+      "needTypeLabel": "改进现有",
+      "exampleNeedType": true,
+      "examplePriority": true,
+      "title": "背面没有编号或图案示意，相似色块难配对",
+      "basis": "多条评论说色块太像，翻到背面也没有编号或缩小图，第一次拼要反复试。和说明书不清是两类问题：即使有步骤，单块仍难以辨认。",
+      "quotes": [
+        "Too many pieces look the same — no numbers on the back.",
+        "A printed guide on the reverse would have saved us an hour."
+      ],
+      "urgency": "mid",
+      "ease": "mid",
+      "mentionShare": 10,
+      "negativeShare": 12,
+      "urgencyNote": "提及率 10%，差评中约 12% 提到色块难辨、背面无编号。",
+      "easeNote": "可在背面加编号或缩小示意图，不必改模具结构。"
+    },
+    {
+      "id": "voc-6",
+      "source": "voc",
+      "sourceLabel": "来自 VOC",
+      "needType": "improve",
+      "needTypeLabel": "改进现有",
+      "exampleNeedType": true,
+      "examplePriority": true,
+      "title": "边缘偏锋利，拼装时容易划手",
+      "basis": "部分差评提到亚克力边缘没有倒角，送给长辈或和孩子一起拼时不放心。",
+      "quotes": [
+        "The edges are sharper than I expected — I nicked my finger twice.",
+        "Would be nicer if the pieces were smoothed for kids."
+      ],
+      "urgency": "mid",
+      "ease": "mid",
+      "mentionShare": 7,
+      "negativeShare": 9,
+      "urgencyNote": "提及率 7%，差评中约 9% 提到边缘锋利或划手。",
+      "easeNote": "增加倒角或打磨工序即可，不必改图案。"
+    },
+    {
+      "id": "voc-7",
+      "source": "voc",
+      "sourceLabel": "来自 VOC",
+      "needType": "feature_add",
+      "needTypeLabel": "新增功能",
+      "exampleNeedType": true,
+      "examplePriority": true,
+      "title": "拆下来后没有收纳袋，小块容易丢失",
+      "basis": "阳光捕捉器会随季节更换，评论里有人把块倒回原袋后发现没有分格或拉链袋，搬家或收纳时容易少块。这是现有包装不具备的收纳能力。",
+      "quotes": [
+        "Once I took it down there was no pouch to keep the pieces together.",
+        "A zip bag or tray would make it easy to store between seasons."
+      ],
+      "urgency": "mid",
+      "ease": "easy",
+      "mentionShare": 9,
+      "negativeShare": 8,
+      "urgencyNote": "提及率 9%，差评中约 8% 提到拆后难收纳、容易丢块。",
+      "easeNote": "加一只拉链收纳袋或分格盒即可，不必改产品本体。"
+    },
+    {
+      "id": "voc-8",
+      "source": "voc",
+      "sourceLabel": "来自 VOC",
+      "needType": "improve",
+      "needTypeLabel": "改进现有",
+      "exampleNeedType": true,
+      "examplePriority": true,
+      "title": "挂绳长度不可调，厚窗框或横杆不好挂",
+      "basis": "买家窗户深度和帘杆直径差别大，现有挂绳偏短或不能调节，只能改用自己的挂钩。",
+      "quotes": [
+        "The string was too short for my deep window frame.",
+        "Wish the hanger was adjustable for different rods."
+      ],
+      "urgency": "mid",
+      "ease": "mid",
+      "mentionShare": 6,
+      "negativeShare": 7,
+      "urgencyNote": "提及率 6%，差评中约 7% 提到挂绳偏短或无法调节。",
+      "easeNote": "换成可调节挂绳或加延长扣，改动较小。"
+    },
+    {
+      "id": "voc-9",
+      "source": "voc",
+      "sourceLabel": "来自 VOC",
+      "needType": "feature_add",
+      "needTypeLabel": "新增功能",
+      "exampleNeedType": true,
+      "examplePriority": true,
+      "title": "成品尺寸偏小，大窗户上显得空",
+      "basis": "现有款以约 8–9 英寸为主，部分买家希望有更大尺寸覆盖整扇窗。这是当前 SKU 没有的规格，不是把现有尺寸微调。",
+      "quotes": [
+        "Looks tiny in a normal-sized window — do you make a larger one?",
+        "Pretty, but it got lost against the glass."
+      ],
+      "urgency": "low",
+      "ease": "hard",
+      "mentionShare": 5,
+      "negativeShare": 4,
+      "urgencyNote": "提及率 5%，差评中约 4% 提到尺寸偏小。属于延伸规格，不是当前差评主因。",
+      "easeNote": "要新开大号模具与包装，投入较大。"
+    },
+    {
+      "id": "voc-10",
+      "source": "voc",
+      "sourceLabel": "来自 VOC",
+      "needType": "improve",
+      "needTypeLabel": "改进现有",
+      "exampleNeedType": true,
+      "examplePriority": true,
+      "title": "吸盘卸下后窗上容易留痕或残胶",
+      "basis": "和「吸盘掉落」不同：有的吸盘能吸住，但撕下来后在玻璃上留下圈印或黏胶，租房买家特别在意。",
+      "quotes": [
+        "It held okay, but left a sticky ring on the glass.",
+        "Hard to clean off after I moved it to another window."
+      ],
+      "urgency": "mid",
+      "ease": "mid",
+      "mentionShare": 7,
+      "negativeShare": 10,
+      "urgencyNote": "提及率 7%，差评中约 10% 提到卸下后留痕或残胶。",
+      "easeNote": "可更换低残胶吸盘或改用挂钩，避免强力胶。"
+    },
+    {
+      "id": "voc-11",
+      "source": "voc",
+      "sourceLabel": "来自 VOC",
+      "needType": "improve",
+      "needTypeLabel": "改进现有",
+      "exampleNeedType": true,
+      "examplePriority": true,
+      "title": "运输中边角块容易裂或缺失",
+      "basis": "开箱差评里多次出现缺块、边角崩裂。成品要挂在窗上，缺一块就无法使用，退换成本高。",
+      "quotes": [
+        "Two corner pieces arrived cracked.",
+        "Missing a piece and now it won’t hold together on the window."
+      ],
+      "urgency": "high",
+      "ease": "mid",
+      "mentionShare": 11,
+      "negativeShare": 15,
+      "urgencyNote": "提及率 11%，差评中约 15% 提到运输破损或缺件。",
+      "easeNote": "要加强内衬和缺件补发流程，不必改图案，但要动包装。"
+    },
+    {
+      "id": "voc-12",
+      "source": "voc",
+      "sourceLabel": "来自 VOC",
+      "needType": "feature_add",
+      "needTypeLabel": "新增功能",
+      "exampleNeedType": true,
+      "examplePriority": true,
+      "title": "没有固定背板或细框，只能靠咬合悬挂",
+      "basis": "评论里有人用胶带从后面托住，希望出厂就带薄背板或细框，挂在窗上更稳。这是现有拼图形态不具备的结构。",
+      "quotes": [
+        "Had to tape a sheet of plastic behind it so it wouldn’t sag.",
+        "A thin frame would make it actually hang like stained glass."
+      ],
+      "urgency": "mid",
+      "ease": "hard",
+      "mentionShare": 11,
+      "negativeShare": 10,
+      "urgencyNote": "提及率 11%，差评中约 10% 提到需要背板或框才能挂稳。",
+      "easeNote": "要增加背板或细框部件，结构改动较大。"
     },
     {
       "id": "ai-1",
@@ -506,7 +686,10 @@ window.PRODUCT_UPGRADE_DEMO = {
       "ease": "mid",
       "urgencyNote": "示例判断：标题普遍打礼物，开箱体验缺口会直接损失复购与送礼场景。",
       "easeNote": "需要礼盒与配件设计，不必改产品结构。",
-      "examplePriority": true
+      "examplePriority": true,
+      "needType": "improve",
+      "needTypeLabel": "改进现有",
+      "exampleNeedType": true
     },
     {
       "id": "ai-2",
@@ -522,7 +705,10 @@ window.PRODUCT_UPGRADE_DEMO = {
       "ease": "hard",
       "urgencyNote": "示例判断：属于延伸销售机会，不是当前差评主因。",
       "easeNote": "要新开多款 SKU 与套装运营，投入较大。",
-      "examplePriority": true
+      "examplePriority": true,
+      "needType": "feature_add",
+      "needTypeLabel": "新增功能",
+      "exampleNeedType": true
     },
     {
       "id": "ai-3",
@@ -538,7 +724,10 @@ window.PRODUCT_UPGRADE_DEMO = {
       "ease": "mid",
       "urgencyNote": "示例判断：使用场景受日照限制，补展示方案能拉长使用时长。",
       "easeNote": "可配小灯或支架，属于配件开发，不必改拼图本体。",
-      "examplePriority": true
+      "examplePriority": true,
+      "needType": "feature_add",
+      "needTypeLabel": "新增功能",
+      "exampleNeedType": true
     }
   ],
   "plans": [
@@ -570,7 +759,8 @@ window.PRODUCT_UPGRADE_DEMO = {
       ],
       "solves": [
         "voc-2",
-        "ai-1"
+        "ai-1",
+        "voc-7"
       ],
       "note": "改辅料和包装，不改片料本身。"
     },
@@ -587,7 +777,8 @@ window.PRODUCT_UPGRADE_DEMO = {
       "solves": [
         "voc-3",
         "ai-2",
-        "ai-3"
+        "ai-3",
+        "voc-12"
       ],
       "note": "涉及物料和新增 SKU，周期最长。"
     }

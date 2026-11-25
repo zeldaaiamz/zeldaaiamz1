@@ -92,11 +92,12 @@
       <div class="section-head" style="margin-top:28px">
         <div>
           <h2>改进点</h2>
-          <p>VOC 评论分析与 AI 潜在需求合并为一份清单，每条保留来源标签。勾选后可对照方案；也可以加上你自己的观察。</p>
+          <p>VOC 分析出的需求全部展示，不限条数；与 AI 潜在需求排在同一份优先级清单里，每条保留来源。「新增功能」用红色标出。勾选后可对照方案；也可以加上你自己的观察。</p>
         </div>
         <button class="outline" type="button" id="add-point-btn">+ 我的观察</button>
       </div>
-      <p class="sort-note" id="points-sort-note">排序规则：越急需改进的越靠前；急需度相同时，越容易改进的越靠前。VOC 的急需度依据提及率与差评占比，AI 点依据模型判断（本页均为示例数据）。</p>
+      <p class="sort-note" id="points-sort-note">排序规则：越急需改进的越靠前；急需度相同时，越容易改进的越靠前。VOC 的急需度依据提及率与差评占比，AI 点依据模型判断。「新增功能」表示现有产品不具备的能力（本页均为示例数据）。</p>
+      <div class="point-filters" id="point-filters" role="tablist" aria-label="筛选改进点"></div>
       <div id="point-form-slot"></div>
       <div class="points" id="points"></div>
 
