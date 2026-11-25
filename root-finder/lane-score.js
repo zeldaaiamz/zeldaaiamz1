@@ -10,7 +10,7 @@ function tip(s){if(!valid(s))return '';const sig=s.signals||{},L=['值得关注�
  for(const r of s.reasons||[])L.push((r.points>0?'+':'')+r.points+' '+r.text);
  if((s.excludeReasons||[]).length)L.push('排除：'+s.excludeReasons.join('；'));
  if(s.incomplete)L.push('数据不全（前10一半以上缺上架日或月购），不按分数排除');
- if(typeof sig.roi==='number')L.push('粗估 ROI '+sig.roi.toFixed(1)+(sig.fba!=null?'，FBA 约 $'+Number(sig.fba).toFixed(2):'')+'（只粗筛，不加分）');
+ if(typeof sig.roi==='number')L.push('粗估 ROI '+sig.roi.toFixed(1)+(sig.fba!=null?'，FBA 约 $'+Number(sig.fba).toFixed(2):'')+'（只显示，不加分、不排除）');
  L.push(sig.trend==null?'需求趋势：暂无环比/同比数据，未计分':'需求趋势 '+Math.round(sig.trend*100)+'%');
  return L.join('\n');}
 function badge(s,base='tag'){if(!valid(s))return '';const cls=s.excluded?'tag-score-low':s.score>=50?'tag-score-high':'tag-score';const top=(s.reasons||[]).filter(r=>r.points>0).slice(0,3).map(r=>esc(r.text)).join(' · ');

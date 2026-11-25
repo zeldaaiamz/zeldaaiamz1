@@ -29,7 +29,7 @@ function countText(rows){const pp=rows.filter(x=>paperLevel(x)!=='none'),ph=pp.f
 function filteredItems(){
  const q=$('#search').value.trim().toLowerCase(),method=$('#method').value,paper=$('#paper').value;
  const rows=sortByPaper(items.filter(x=>(!topic||x.topic===topic)&&(!q||(x.keyword+' '+(x.translation||'')+' '+(drafts.get(x.id)??x.note)).toLowerCase().includes(q))&&laneMethodMatch(x,method)&&paperMatch(x,paper)),paper);
- return $('#scoreSort')&&$('#scoreSort').value==='score'&&window.LaneScore?window.LaneScore.sortRows(rows,x=>x.score):rows;   // 2026-11-25 score-v0：按评分（高→低），同分保持纸类优先/时间顺序
+ return $('#scoreSort')&&$('#scoreSort').value==='score'&&window.LaneScore?window.LaneScore.sortRows(rows,x=>x.score):rows;   // 2026-11-25 score-v0：默认纸类优先（Hongyan 卡片）；下拉选「按评分（高→低）」才按分数排，同分保持纸类优先/时间顺序
 }
 function updateSelection(){const rows=filteredItems(),n=rows.filter(x=>selectedIds.has(x.id)).length;$('#selectionCount').textContent=`已选 ${n} / ${rows.length} 条`;$('#selectAll').checked=rows.length>0&&n===rows.length;$('#selectAll').indeterminate=n>0&&n<rows.length;$('#selectAll').disabled=bulkBusy||!rows.length;$('#bulkDelete').disabled=bulkBusy||!n;$('#bulkDelete').textContent=bulkBusy?'正在删除…':`删除所选（${n}）`;}
 function render(){
