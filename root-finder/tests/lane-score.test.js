@@ -26,7 +26,7 @@ check('tooltip lists every reason with sign, exclude reason, ROI is coarse-only,
 check('badge escapes text', !/<script>/.test(S.badge({score:5,excluded:false,reasons:[{points:5,text:'<script>'}]})));
 // 赛道库
 check('library.html loads lane-score.js before library.js and has score sort select', /lane-score\.js\?v=score-v0-2[^]*library\.js\?v=score-v0-2/.test(lh)&&/<select id="scoreSort"/.test(lh)&&/按评分（高→低）/.test(lh));
-check('library default sort = 纸类优先 (first option, value ""); 按评分 is an option', /<select id="scoreSort"[^>]*><option value="" selected>纸类优先/.test(lh)&&/<option value="score">按评分（高→低）<\/option>/.test(lh)&&!/<option value="score" selected/.test(lh));
+check('library default sort = 纸类优先 (first option, value ""); 按评分 is an option', /<select id="scoreSort"[^>]*><option value="" selected>评分不参与排序（默认）/.test(lh)&&/<option value="score">按评分（高→低）<\/option>/.test(lh)&&!/<option value="score" selected/.test(lh));
 check('library card renders score badge', /LaneScore\.badge\(x\.score\)/.test(lib));
 check('library filteredItems sorts by score when chosen', /scoreSort/.test(lib)&&/LaneScore\.sortRows\(/.test(lib));
 check('library score select re-renders', /\$\('#scoreSort'\)\.onchange=/.test(lib));
