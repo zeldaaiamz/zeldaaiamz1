@@ -243,3 +243,25 @@ Hongyan 在本对话亲自说「上线」之后，才应执行：
 截图目录：`/workspace/product-upgrade-preview/test/live-e2e/`（`live-e2e-01` … `live-e2e-13`，以及 `RESULTS.json`、`grep-live-paths.txt`）。
 
 仓库内同步改了服务端降级文案（去掉「示例判断」），**只在分支源码，未部署、未重启 sif-root-finder**。仍须 Hongyan 本人「上线」后才推 main / Pages。
+
+## 2026-11-25 21:10 直播测试 #3：汇总降级修复（未上线）
+
+现场：选品页通过；全部复用 F0 已进入结果（run `5ad1fe35-2534-48ec-8785-d1fcfa607564`，复用 VOC 任务 `d193603b`），但 17 条 VOC 都是「模型输出无法校验…」，AI 与方案是降级占位。
+
+根因（已复现）：豆包 `doubao-seed-2-0-mini-260428` 返回的是合法 JSON，但顶层键是 `vocNeeds` / `aiNeeds` / `productPlans`，校验只认 `points` / `plans`，于是整份作废并走降级。枚举本身已是 high/mid/low、easy/mid/hard。此外 `quotes`/`changes`/`solves` 常被写成字符串而不是数组；nginx `/` 的 `proxy_read_timeout` 为 30s，20:40 那次 POST 曾 504。sif-root-finder 日志几乎没有聚合过程（异常被吞掉）。
+
+修复（已部署到 `/opt/sif-root-finder`，备份 `/opt/sif-root-finder/backup/product-upgrade-20261125-210815/`，只重启了 `sif-root-finder`；并为 `/api/product-upgrade/` 单独把 nginx 读超时调到 120s 后 reload）：
+
+- 解析：去 fence、容错 JSON、把 `vocNeeds`/`aiNeeds`/`productPlans` 和中文枚举映射到严格 schema，字符串字段收成数组。
+- 校验失败时用修复提示再打一次模型。
+- 降级文案改为「AI 汇总失败，已按标签展示」，方案注「AI 汇总失败后的占位方案」，不再出现「示例」。前端真实模式顶栏去掉「示例」并用「重新汇总」按钮。
+- 提示词明确要求顶层只能是 `{"points","plans"}`；摘要不再把 groups 的调用轨迹整包塞进 prompt。
+- 日志打印 finish_reason、token 与估算费用（不含密钥）。
+
+已用该报告的标签摘要重新汇总并写回上述 run（非降级）：17 条 VOC + 3 条 AI + 3 个成本档方案（低/中/高），urgency/ease 含高中低与易中难，needType 含改进现有与新增功能。刷新带 `&run=5ad1fe35-2534-48ec-8785-d1fcfa607564` 的结果页即可看到。
+
+本轮模型花费（常规价，输入 ≤32K：输入 0.2 / 输出 2 元每百万 token）：
+
+- 复现调用：7561 + 3472 token，约 ¥0.0085
+- 正式重汇总：两次（首次仍需修复提示）3122+3742 与 4476+2987 token，约 ¥0.0150
+- 合计约 **¥0.023**，0 SIF。未推 main / Pages。

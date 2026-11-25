@@ -57,13 +57,24 @@ def summaries_ok():
 
 
 class FakeLLM:
-    def __init__(self, text=None, error=None):
+    def __init__(self, text=None, error=None, texts=None):
         self.calls = []
         self.text = text
         self.error = error
+        self.texts = list(texts) if texts is not None else None
+        self._i = 0
 
     def complete(self, prompt):
         self.calls.append(prompt)
+        if self.texts is not None:
+            if self._i < len(self.texts):
+                item = self.texts[self._i]
+                self._i += 1
+            else:
+                item = self.texts[-1] if self.texts else None
+            if isinstance(item, Exception):
+                raise item
+            return item
         if self.error:
             raise self.error
         if self.text is not None:
@@ -333,6 +344,90 @@ class AggregateTests(unittest.TestCase):
         self.assertEqual([p['costOrder'] for p in body['plans']], [1, 2, 3])
         self.assertEqual({p['id'] for p in body['points']}, {'mine-1', 'voc-1'})
         self.assertIn('已勾选需求点', llm.calls[0])
+
+
+    def test_parse_real_model_output_vocneeds_shape(self):
+        fixture = Path(__file__).parent / 'fixtures' / 'ark_aggregate_real_d193603b.json'
+        text = fixture.read_text()
+        parsed, err = pu.parse_and_validate(text)
+        self.assertIsNone(err)
+        self.assertIsNotNone(parsed)
+        voc = [p for p in parsed['points'] if p['source'] == 'voc']
+        ai = [p for p in parsed['points'] if p['source'] == 'ai']
+        self.assertEqual(len(voc), 14)
+        self.assertEqual(len(ai), 3)
+        self.assertEqual(len(parsed['plans']), 3)
+        self.assertEqual({p['urgency'] for p in parsed['points']}, {'high', 'mid', 'low'})
+        self.assertEqual({p['ease'] for p in parsed['points']}, {'easy', 'mid', 'hard'})
+        self.assertEqual({p['needType'] for p in parsed['points']}, {'feature_add', 'improve'})
+        self.assertEqual([p['costTier'] for p in parsed['plans']], ['低', '中', '高'])
+        llm = FakeLLM(text=text)
+        status, body = pu.handle_aggregate({'id': 'u1'}, summaries_ok(), pu.Deps(auth=lambda h: {'id': 'u1'}, llm=llm))
+        self.assertEqual(status, 200)
+        self.assertFalse(body.get('degraded'))
+        self.assertEqual(len(llm.calls), 1)
+
+    def test_parse_fences_and_chinese_enums(self):
+        payload = {
+            'points': [
+                {'id': 'v1', 'source': 'VOC', 'needType': '改进现有', 'urgency': '高', 'ease': '容易', 'title': '挂钩松', 'basis': '摘要', 'quotes': '一句话'},
+                {'id': 'a1', 'source': 'AI', 'needType': '新增功能', 'urgency': '中', 'ease': '中', 'title': '加吸盘', 'basis': '判断', 'quotes': []},
+                {'id': 'a2', 'source': 'ai', 'needType': 'feature-add', 'urgency': 'low', 'ease': '困难', 'title': '系列化', 'basis': '判断', 'quotes': []},
+                {'id': 'a3', 'source': 'AI', 'needType': '改进', 'urgency': '低', 'ease': '难', 'title': '包装升级', 'basis': '判断', 'quotes': []},
+            ],
+            'plans': [
+                {'title': '低方案', 'costTier': 'low', 'changes': '改文案', 'solves': 'v1'},
+                {'title': '中方案', 'costTier': '中', 'changes': ['换配件'], 'solves': ['v1']},
+                {'title': '高方案', 'costTier': 'high', 'changes': ['新模具'], 'solves': ['a1']},
+            ],
+        }
+        fenced = '```json\n' + json.dumps(payload, ensure_ascii=False) + '\n```'
+        parsed, err = pu.parse_and_validate(fenced)
+        self.assertIsNone(err, err)
+        voc = [p for p in parsed['points'] if p['source'] == 'voc']
+        ai = [p for p in parsed['points'] if p['source'] == 'ai']
+        self.assertEqual(len(voc), 1)
+        self.assertEqual(len(ai), 3)
+        self.assertEqual(voc[0]['urgency'], 'high')
+        self.assertEqual(voc[0]['ease'], 'easy')
+        self.assertEqual(ai[0]['needType'], 'feature_add')
+        self.assertIsInstance(voc[0]['quotes'], list)
+        self.assertEqual(parsed['plans'][0]['costTier'], '低')
+        self.assertIsInstance(parsed['plans'][0]['changes'], list)
+
+    def test_repair_retry_then_success(self):
+        good = json.dumps({
+            'points': [
+                {'id': 'v1', 'source': 'voc', 'needType': 'improve', 'urgency': 'high', 'ease': 'easy', 'title': '挂钩松', 'basis': '摘要', 'quotes': []},
+                {'id': 'a1', 'source': 'ai', 'needType': 'improve', 'urgency': 'mid', 'ease': 'mid', 'title': 'AI1', 'basis': '判断', 'quotes': []},
+                {'id': 'a2', 'source': 'ai', 'needType': 'feature_add', 'urgency': 'low', 'ease': 'hard', 'title': 'AI2', 'basis': '判断', 'quotes': []},
+                {'id': 'a3', 'source': 'ai', 'needType': 'feature_add', 'urgency': 'mid', 'ease': 'easy', 'title': 'AI3', 'basis': '判断', 'quotes': []},
+            ],
+            'plans': [
+                {'id': 'p1', 'costTier': '低', 'costOrder': 1, 'title': '低', 'changes': ['a'], 'solves': ['v1']},
+                {'id': 'p2', 'costTier': '中', 'costOrder': 2, 'title': '中', 'changes': ['b'], 'solves': ['v1']},
+                {'id': 'p3', 'costTier': '高', 'costOrder': 3, 'title': '高', 'changes': ['c'], 'solves': ['a1']},
+            ],
+        })
+        llm = FakeLLM(texts=['not-json{{{', good])
+        status, body = pu.handle_aggregate({'id': 'u1'}, summaries_ok(), pu.Deps(auth=lambda h: {'id': 'u1'}, llm=llm))
+        self.assertEqual(status, 200)
+        self.assertFalse(body.get('degraded'))
+        self.assertEqual(len(llm.calls), 2)
+        self.assertIn('没有通过校验', llm.calls[1])
+        self.assertEqual(len([p for p in body['points'] if p['source'] == 'ai']), 3)
+
+    def test_fallback_wording_has_no_demo_and_sets_reason(self):
+        llm = FakeLLM(text='not-json{{{')
+        status, body = pu.handle_aggregate({'id': 'u1'}, summaries_ok(), pu.Deps(auth=lambda h: {'id': 'u1'}, llm=llm))
+        self.assertEqual(status, 200)
+        self.assertTrue(body['degraded'])
+        self.assertTrue(body.get('degradedReason'))
+        blob = json.dumps(body, ensure_ascii=False)
+        self.assertNotIn('示例', blob)
+        self.assertNotIn('降级方案', blob)
+        self.assertNotIn('模型输出无法校验', blob)
+        self.assertTrue(any(p['basis'] == 'AI 汇总失败，已按标签展示。' for p in body['points']))
 
     def test_aggregate_requires_auth(self):
         status, body = pu.handle_aggregate(None, summaries_ok(), pu.Deps(auth=lambda h: None, llm=FakeLLM()))

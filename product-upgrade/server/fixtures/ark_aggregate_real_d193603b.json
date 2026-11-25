@@ -1,0 +1,199 @@
+{
+  "vocNeeds": [
+    {
+      "id": "voc1",
+      "source": "voc",
+      "needType": "improve",
+      "urgency": "high",
+      "ease": "mid",
+      "title": "缺少使用说明",
+      "basis": "用户反馈组装和使用时无指引，影响使用效率",
+      "quotes": "共2条评论提及“无使用说明”"
+    },
+    {
+      "id": "voc2",
+      "source": "voc",
+      "needType": "improve",
+      "urgency": "high",
+      "ease": "mid",
+      "title": "容量偏小",
+      "basis": "用户反馈产品容量未达宣传预期，无法满足收纳需求",
+      "quotes": "共2条评论提及“容量偏小”“容量不如宣传”"
+    },
+    {
+      "id": "voc3",
+      "source": "voc",
+      "needType": "improve",
+      "urgency": "high",
+      "ease": "mid",
+      "title": "缺少组装说明",
+      "basis": "用户反馈组装时无说明，操作困难",
+      "quotes": "共2条评论提及“缺少组装说明”"
+    },
+    {
+      "id": "voc4",
+      "source": "voc",
+      "needType": "improve",
+      "urgency": "mid",
+      "ease": "easy",
+      "title": "底部条适配差",
+      "basis": "用户反馈底部条与桌面/显示器适配不佳",
+      "quotes": "1条评论提及“底部条适配差”"
+    },
+    {
+      "id": "voc5",
+      "source": "voc",
+      "needType": "improve",
+      "urgency": "mid",
+      "ease": "easy",
+      "title": "尺寸偏小",
+      "basis": "用户反馈产品尺寸不足，希望更大尺寸",
+      "quotes": "1条评论提及“尺寸偏小”“希望更大尺寸”"
+    },
+    {
+      "id": "voc6",
+      "source": "voc",
+      "needType": "improve",
+      "urgency": "mid",
+      "ease": "mid",
+      "title": "价格不符",
+      "basis": "用户反馈产品价格与价值不符",
+      "quotes": "1条评论提及“价格不符”"
+    },
+    {
+      "id": "voc7",
+      "source": "voc",
+      "needType": "feature_add",
+      "urgency": "mid",
+      "ease": "easy",
+      "title": "缺脚垫配件",
+      "basis": "用户反馈缺少脚垫导致防滑性不足",
+      "quotes": "1条评论提及“缺脚垫配件”"
+    },
+    {
+      "id": "voc8",
+      "source": "voc",
+      "needType": "improve",
+      "urgency": "low",
+      "ease": "hard",
+      "title": "商品似二手",
+      "basis": "用户反馈商品外观疑似二手，影响购买体验",
+      "quotes": "1条评论提及“商品似二手”"
+    },
+    {
+      "id": "voc9",
+      "source": "voc",
+      "needType": "improve",
+      "urgency": "low",
+      "ease": "mid",
+      "title": "加重桌面杂乱",
+      "basis": "用户反馈产品增加桌面杂乱程度",
+      "quotes": "1条评论提及“加重桌面杂乱”"
+    },
+    {
+      "id": "voc10",
+      "source": "voc",
+      "needType": "feature_add",
+      "urgency": "mid",
+      "ease": "mid",
+      "title": "无法防宠物毛",
+      "basis": "用户反馈产品无法阻挡宠物毛附着",
+      "quotes": "1条评论提及“无法防宠物毛”"
+    },
+    {
+      "id": "voc11",
+      "source": "voc",
+      "needType": "improve",
+      "urgency": "high",
+      "ease": "mid",
+      "title": "易沾附灰尘",
+      "basis": "用户反馈产品易沾灰尘，影响外观",
+      "quotes": "共2条评论提及“易沾附灰尘”“易沾染灰尘”"
+    },
+    {
+      "id": "voc12",
+      "source": "voc",
+      "needType": "improve",
+      "urgency": "mid",
+      "ease": "easy",
+      "title": "保护膜难撕",
+      "basis": "用户反馈产品保护膜难以剥离",
+      "quotes": "1条评论提及“保护膜难撕”"
+    },
+    {
+      "id": "voc13",
+      "source": "voc",
+      "needType": "improve",
+      "urgency": "low",
+      "ease": "mid",
+      "title": "描述不符实际",
+      "basis": "用户反馈产品实际与描述不一致",
+      "quotes": "1条评论提及“描述不符实际”"
+    },
+    {
+      "id": "voc14",
+      "source": "voc",
+      "needType": "improve",
+      "urgency": "mid",
+      "ease": "easy",
+      "title": "易沾宠物毛",
+      "basis": "用户反馈产品易沾宠物毛，清洁麻烦",
+      "quotes": "1条评论提及“易沾宠物毛”"
+    }
+  ],
+  "aiNeeds": [
+    {
+      "id": "ai1",
+      "source": "ai",
+      "needType": "feature_add",
+      "urgency": "mid",
+      "ease": "mid",
+      "title": "新增Stained Glass图案选项",
+      "basis": "结合关键词Stain Glass需求，满足用户对美观外观的偏好",
+      "quotes": "用户多次提及“款式美观”“外形美观”，希望产品更具特色"
+    },
+    {
+      "id": "ai2",
+      "source": "ai",
+      "needType": "feature_add",
+      "urgency": "low",
+      "ease": "hard",
+      "title": "支持Puzzle拼接功能",
+      "basis": "结合关键词Puzzle需求，提升产品互动性与趣味性",
+      "quotes": "用户提及“用途多样”，期待产品有更多使用场景"
+    },
+    {
+      "id": "ai3",
+      "source": "ai",
+      "needType": "improve",
+      "urgency": "mid",
+      "ease": "easy",
+      "title": "优化Suncatcher透光性",
+      "basis": "结合关键词Suncatcher需求，满足用户对透明可视的要求",
+      "quotes": "用户多次提及“高透明度”，希望产品透光效果更好"
+    }
+  ],
+  "productPlans": [
+    {
+      "title": "基础配件优化方案",
+      "changes": "增加脚垫配件，优化底部条适配设计",
+      "solves": "解决底部条适配差、缺脚垫配件的问题",
+      "costTier": "低",
+      "costOrder": 1
+    },
+    {
+      "title": "核心功能升级方案",
+      "changes": "补充组装/使用说明卡，微调尺寸增大容量",
+      "solves": "解决缺少组装说明、无使用说明、容量偏小的问题",
+      "costTier": "中",
+      "costOrder": 2
+    },
+    {
+      "title": "高端体验升级方案",
+      "changes": "新增Stained Glass图案选项，添加防宠物毛/灰尘涂层",
+      "solves": "解决易沾灰尘、易沾宠物毛的问题，提升产品美观度与实用性",
+      "costTier": "高",
+      "costOrder": 3
+    }
+  ]
+}

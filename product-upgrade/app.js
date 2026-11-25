@@ -98,6 +98,7 @@
   const products = DATA.products;
   const selected = new Set();
   let onlySelected = false;
+  let aggregateDegraded = false;
 
   function hydrateDemo() {
     const src = window.PRODUCT_UPGRADE_DEMO;
@@ -570,6 +571,7 @@
     if (view === 'voc') renderVoc(DATA.vocTask.status === '完成' || DATA.vocTask.status === '失败');
     if (view === 'results') {
       renderResultsTask();
+      renderDegradedBanner();
       renderPoints();
       renderPlans();
     }
@@ -580,7 +582,7 @@
     $('demo-banner').hidden = !AuthMode.showDemoBanner(location.hostname, location.search) && !liveLocal;
     if (liveLocal) {
       const label = document.querySelector('#demo-banner span');
-      if (label) label.innerHTML = '<strong>本机真实模式</strong> · 已关闭示例数据，将使用登录会话调用真实目录、VOC 与汇总（可能消耗 SIF 点数或 VOC 费用）';
+      if (label) label.innerHTML = '<strong>本机真实模式</strong> · 使用登录会话调用真实目录、VOC 与汇总（可能消耗 SIF 点数或 VOC 费用）';
       document.querySelectorAll('.demo-switch').forEach((el) => { el.hidden = true; });
     }
     document.querySelector('.demo-switch').addEventListener('click', (e) => {
@@ -612,6 +614,8 @@
     $('add-point-btn').onclick = showPointForm;
     $('add-plan-btn').onclick = showPlanForm;
     $('regen-plans').onclick = () => { regeneratePlans(); };
+    const reagg = $('reaggregate');
+    if (reagg) reagg.onclick = () => { reaggregate(); };
     $('points').addEventListener('change', (e) => {
       const input = e.target.closest('input[data-point]');
       if (!input) return;
@@ -685,6 +689,52 @@
     }
     const reuseMsg = row.reused ? ' 可复用已有 VOC 报告，不新扣采集费用。' : '';
     pushManualProduct(row, (row.reused ? '已加入名单。' + reuseMsg : '已加入名单。没有评论数和主图，仅作占位。') );
+  }
+
+
+  function isDegradedOutput() {
+    if (aggregateDegraded) return true;
+    return (DATA.points || []).some((p) => (p.evidence && p.evidence.degraded) || /AI 汇总失败|模型输出无法校验|降级占位|非正式生成/.test(p.basis || ''));
+  }
+
+  function renderDegradedBanner() {
+    const el = $('aggregate-degraded');
+    if (!el) return;
+    el.hidden = !(liveMode && isDegradedOutput());
+  }
+
+  async function reaggregate() {
+    if (!liveMode || !session || !Live) return;
+    const btn = $('reaggregate');
+    if (btn) btn.disabled = true;
+    const slot = $('aggregate-degraded');
+    if (slot) slot.lastChild && (slot.querySelector('span.reagg-status') || slot.appendChild(Object.assign(document.createElement('span'), { className: 'reagg-status', textContent: ' 正在重新汇总…' })));
+    try {
+      const asins = (demoSelectionForStages() || selectedProducts()).map((p) => p.asin);
+      const tasks = [];
+      const seen = new Set();
+      if (DATA.vocTask && (DATA.vocTask.reportPath || DATA.vocTask.report_path) && (DATA.vocTask.reportTaskId || DATA.vocTask.id)) {
+        const id = String(DATA.vocTask.reportTaskId || DATA.vocTask.id);
+        tasks.push({ id, report_path: DATA.vocTask.reportPath || DATA.vocTask.report_path, status: '完成' });
+        seen.add(id);
+      }
+      for (const extra of reusedTasksForAggregate(seen)) tasks.push(extra);
+      if (!tasks.length && asins.length) {
+        await finishFromReuse(asins);
+        return;
+      }
+      if (!tasks.length) throw new Error('没有可汇总的报告');
+      await aggregateFromReports(tasks);
+    } catch (err) {
+      if (slot) {
+        let s = slot.querySelector('span.reagg-status');
+        if (!s) { s = document.createElement('span'); s.className = 'reagg-status'; slot.appendChild(s); }
+        s.textContent = ' 重新汇总失败：' + (err.message || err);
+      }
+    } finally {
+      if (btn) btn.disabled = false;
+      renderDegradedBanner();
+    }
   }
 
   async function regeneratePlans() {
@@ -961,6 +1011,7 @@
       body.points.forEach((p) => checkedPoints.add(p.id));
     }
     if (body.plans) DATA.plans = body.plans;
+    aggregateDegraded = !!body.degraded;
     if (Array.isArray(body.failedAsins) && body.failedAsins.length) DATA.vocTask.failed = body.failedAsins;
     if (liveRunId && session) {
       try {
@@ -1009,6 +1060,7 @@
     extraPlans = plans.filter((p) => p.is_user_added);
     checkedPoints.clear();
     points.forEach((p) => checkedPoints.add(p.id));
+    aggregateDegraded = points.some((p) => p.evidence && p.evidence.degraded);
   }
 
   async function restoreRun(runId) {

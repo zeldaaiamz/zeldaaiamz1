@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import sqlite3
 from dataclasses import dataclass, field
@@ -14,6 +15,15 @@ MAX_SELECT = 7
 MIN_REVIEWS = 50
 TOP_N = 48
 SIF_TOOL = 'market_get_keyword_competition'
+log = logging.getLogger("product_upgrade")
+
+def _emit(msg: str):
+    log.info(msg)
+    try:
+        print(msg, flush=True)
+    except Exception:
+        pass
+
 RAW_KEYS = ('rawReviews', 'raw_reviews', 'reviews', 'reviewTexts', 'review_texts')
 
 URGENCY = {'high', 'mid', 'low'}
@@ -374,6 +384,203 @@ def _valid_plan(p: Any) -> dict | None:
     }
 
 
+
+URGENCY_ALIASES = {
+    'high': 'high', 'mid': 'mid', 'low': 'low', 'medium': 'mid', 'med': 'mid',
+    '高': 'high', '中': 'mid', '低': 'low',
+    '急需': 'high', '紧急': 'high', '高优先': 'high',
+    '一般': 'mid', '中等': 'mid',
+    '不急': 'low', '较低': 'low',
+}
+EASE_ALIASES = {
+    'easy': 'easy', 'mid': 'mid', 'hard': 'hard', 'medium': 'mid', 'difficult': 'hard', 'simple': 'easy',
+    '易': 'easy', '容易': 'easy', '简单': 'easy', '好改': 'easy',
+    '中': 'mid', '一般': 'mid', '中等': 'mid',
+    '难': 'hard', '困难': 'hard', '很难': 'hard', '复杂': 'hard',
+}
+NEED_TYPE_ALIASES = {
+    'feature_add': 'feature_add', 'feature-add': 'feature_add', 'featureAdd': 'feature_add', 'add': 'feature_add',
+    'improve': 'improve', 'improvement': 'improve',
+    '新增功能': 'feature_add', '功能增加': 'feature_add', '新功能': 'feature_add', '新增': 'feature_add',
+    '改进现有': 'improve', '改进': 'improve', '优化': 'improve',
+}
+SOURCE_ALIASES = {
+    'voc': 'voc', 'VOC': 'voc', 'Voc': 'voc',
+    'ai': 'ai', 'AI': 'ai', 'Ai': 'ai',
+    'mine': 'mine', 'user': 'mine', '我的观察': 'mine',
+    '来自 VOC': 'voc', 'AI 潜在需求': 'ai',
+}
+COST_TIER_ALIASES = {'低': '低', '中': '中', '高': '高', 'low': '低', 'mid': '中', 'medium': '中', 'high': '高', '1': '低', '2': '中', '3': '高'}
+
+
+def _alias(value: Any, table: dict) -> str | None:
+    if value is None:
+        return None
+    s = str(value).strip()
+    if s in table:
+        return table[s]
+    return table.get(s.lower())
+
+
+def _as_list(value: Any) -> list:
+    if isinstance(value, list):
+        return [v for v in value if v is not None and v != '']
+    if value is None or value == '':
+        return []
+    if isinstance(value, str):
+        text = value.strip()
+        if text.startswith('[') and text.endswith(']'):
+            try:
+                parsed = json.loads(text)
+                if isinstance(parsed, list):
+                    return [v for v in parsed if v is not None and v != '']
+            except json.JSONDecodeError:
+                pass
+        parts = re.split(r'[\n;；]+', text)
+        parts = [p.strip() for p in parts if p.strip()]
+        return parts or [text]
+    return [value]
+
+
+def parse_model_json(text: Any) -> tuple[Any, str | None]:
+    if text is None:
+        return None, 'empty'
+    raw = str(text).strip()
+    if not raw:
+        return None, 'empty'
+    raw = re.sub(r'^```(?:json)?\s*', '', raw, flags=re.I)
+    raw = re.sub(r'\s*```$', '', raw).strip()
+    candidates = [raw, re.sub(r',\s*([}\]])', r'\1', raw)]
+    match = re.search(r'\{.*\}', raw, re.S)
+    if match:
+        candidates.append(match.group(0))
+        candidates.append(re.sub(r',\s*([}\]])', r'\1', match.group(0)))
+    last_err = 'no-json'
+    seen = set()
+    for cand in candidates:
+        if cand in seen:
+            continue
+        seen.add(cand)
+        try:
+            return json.loads(cand), None
+        except json.JSONDecodeError as e:
+            last_err = f'json:{e}'
+    return None, last_err
+
+
+def normalize_point(p: Any) -> dict | None:
+    if not isinstance(p, dict):
+        return None
+    q = dict(p)
+    if 'needType' not in q and 'need_type' in q:
+        q['needType'] = q['need_type']
+    q['source'] = _alias(q.get('source'), SOURCE_ALIASES) or q.get('source')
+    q['needType'] = _alias(q.get('needType'), NEED_TYPE_ALIASES) or q.get('needType')
+    q['urgency'] = _alias(q.get('urgency'), URGENCY_ALIASES) or q.get('urgency')
+    q['ease'] = _alias(q.get('ease'), EASE_ALIASES) or q.get('ease')
+    q['quotes'] = [str(x) for x in _as_list(q.get('quotes'))]
+    return q
+
+
+def normalize_plan(p: Any) -> dict | None:
+    if not isinstance(p, dict):
+        return None
+    q = dict(p)
+    if 'costTier' not in q and 'cost_tier' in q:
+        q['costTier'] = q['cost_tier']
+    if 'costOrder' not in q and 'cost_order' in q:
+        q['costOrder'] = q['cost_order']
+    q['costTier'] = _alias(q.get('costTier'), COST_TIER_ALIASES) or q.get('costTier')
+    q['changes'] = [str(x) for x in _as_list(q.get('changes'))]
+    q['solves'] = [str(x) for x in _as_list(q.get('solves'))]
+    return q
+
+
+def normalize_aggregate(data: Any) -> dict | None:
+    if not isinstance(data, dict):
+        return None
+    inner = data.get('data') if isinstance(data.get('data'), dict) and 'points' not in data and 'plans' not in data else data
+    points = inner.get('points') if isinstance(inner.get('points'), list) else None
+    if not points:
+        collected = []
+        for key, default_source in (
+            ('vocNeeds', 'voc'), ('voc_needs', 'voc'), ('voc', 'voc'),
+            ('aiNeeds', 'ai'), ('ai_needs', 'ai'), ('ai', 'ai'),
+            ('needs', None), ('items', None),
+        ):
+            block = inner.get(key)
+            if not isinstance(block, list):
+                continue
+            for item in block:
+                if not isinstance(item, dict):
+                    continue
+                row = dict(item)
+                if default_source and not row.get('source'):
+                    row['source'] = default_source
+                collected.append(row)
+        points = collected
+    plans = inner.get('plans') if isinstance(inner.get('plans'), list) else None
+    if not plans:
+        for key in ('productPlans', 'product_plans', 'planList', 'scheme', '方案'):
+            if isinstance(inner.get(key), list):
+                plans = inner[key]
+                break
+        else:
+            plans = []
+    return {
+        'points': [x for x in (normalize_point(p) for p in (points or [])) if x],
+        'plans': [x for x in (normalize_plan(p) for p in (plans or [])) if x],
+    }
+
+
+def parse_and_validate(text: Any) -> tuple[dict | None, str | None]:
+    data, err = parse_model_json(text)
+    if err:
+        return None, err
+    norm = normalize_aggregate(data)
+    if not norm:
+        return None, 'not-object'
+    valid = validate_aggregate(norm)
+    if valid:
+        return valid, None
+    voc = [p for p in norm['points'] if _valid_point(p) and _valid_point(p)['source'] == 'voc']
+    # recount via validated points only
+    raw_valid = [_valid_point(p) for p in norm['points']]
+    raw_valid = [p for p in raw_valid if p]
+    voc_n = sum(1 for p in raw_valid if p['source'] == 'voc')
+    ai_n = sum(1 for p in raw_valid if p['source'] == 'ai')
+    plan_n = sum(1 for p in norm['plans'] if _valid_plan(p))
+    return None, f'invalid-schema voc={voc_n} ai={ai_n} plans={plan_n} raw_points={len(norm["points"])} raw_plans={len(norm["plans"])}'
+
+
+def build_repair_prompt(original_prompt: str, previous: str, reason: str) -> str:
+    snippet = (previous or '')[:6000]
+    return (
+        '你上次输出的 JSON 没有通过校验。原因：' + reason + '。\n'
+        '请只输出一个纠正后的 JSON 对象，不要 Markdown 代码块，不要其它文字。\n'
+        '顶层必须恰好是 {"points":[...],"plans":[...]}，不要 vocNeeds/aiNeeds/productPlans。\n'
+        'points 须含全部 VOC 需求（source=voc）以及恰好 3 条 AI 需求（source=ai）。\n'
+        'urgency 只用 high|mid|low，ease 只用 easy|mid|hard，needType 只用 feature_add|improve。\n'
+        'quotes、changes 必须是字符串数组，solves 必须是 point id 数组。\n'
+        'plans 恰好 3 条，costTier 为 低/中/高 各一。\n'
+        '上次输出：\n' + snippet + '\n'
+        '原任务：\n' + original_prompt
+    )
+
+
+def estimate_ark_cny(usage: dict | None) -> float:
+    usage = usage or {}
+    prompt = int(usage.get('prompt_tokens') or 0)
+    completion = int(usage.get('completion_tokens') or 0)
+    if prompt <= 32000:
+        pin, pout = 0.2, 2.0
+    elif prompt <= 128000:
+        pin, pout = 0.4, 4.0
+    else:
+        pin, pout = 0.8, 8.0
+    return round(prompt / 1e6 * pin + completion / 1e6 * pout, 6)
+
+
 def validate_aggregate(data: Any) -> dict | None:
     if not isinstance(data, dict):
         return None
@@ -415,32 +622,66 @@ def fallback_aggregate(summaries: dict, keyword: str) -> dict:
             'id': f'voc-fb-{i+1}', 'source': 'voc', 'sourceLabel': '来自 VOC',
             'needType': 'improve', 'needTypeLabel': '改进现有',
             'urgency': 'mid' if i else 'high', 'ease': 'mid',
-            'title': title[:120], 'basis': '模型输出无法校验，已按标签摘要降级展示。',
+            'title': title[:120], 'basis': 'AI 汇总失败，已按标签展示。',
             'quotes': [], 'evidence': {'degraded': True},
         })
     points.extend([
         {'id': 'ai-fb-1', 'source': 'ai', 'sourceLabel': 'AI 潜在需求', 'needType': 'improve', 'needTypeLabel': '改进现有',
-         'urgency': 'mid', 'ease': 'mid', 'title': '包装与开箱体验有提升空间', 'basis': '降级占位（非正式生成）。', 'quotes': [], 'evidence': {'degraded': True}},
+         'urgency': 'mid', 'ease': 'mid', 'title': '包装与开箱体验有提升空间', 'basis': 'AI 汇总失败，已按标签展示。', 'quotes': [], 'evidence': {'degraded': True}},
         {'id': 'ai-fb-2', 'source': 'ai', 'sourceLabel': 'AI 潜在需求', 'needType': 'feature_add', 'needTypeLabel': '新增功能',
-         'urgency': 'mid', 'ease': 'mid', 'title': '使用场景配套能力不足', 'basis': '降级占位（非正式生成）。', 'quotes': [], 'evidence': {'degraded': True}},
+         'urgency': 'mid', 'ease': 'mid', 'title': '使用场景配套能力不足', 'basis': 'AI 汇总失败，已按标签展示。', 'quotes': [], 'evidence': {'degraded': True}},
         {'id': 'ai-fb-3', 'source': 'ai', 'sourceLabel': 'AI 潜在需求', 'needType': 'feature_add', 'needTypeLabel': '新增功能',
-         'urgency': 'low', 'ease': 'hard', 'title': '系列化或更大规格的延伸机会', 'basis': '降级占位（非正式生成）。', 'quotes': [], 'evidence': {'degraded': True}},
+         'urgency': 'low', 'ease': 'hard', 'title': '系列化或更大规格的延伸机会', 'basis': 'AI 汇总失败，已按标签展示。', 'quotes': [], 'evidence': {'degraded': True}},
     ])
     plans = [
-        {'id': 'plan-fb-1', 'costTier': '低', 'costOrder': 1, 'title': '先改文案与配件说明', 'note': '降级方案', 'changes': ['根据评论补说明书与主图说明'], 'solves': [points[0]['id']]},
-        {'id': 'plan-fb-2', 'costTier': '中', 'costOrder': 2, 'title': '更换关键配件', 'note': '降级方案', 'changes': ['升级最常被投诉的配件'], 'solves': [points[min(1, len(points)-1)]['id']]},
-        {'id': 'plan-fb-3', 'costTier': '高', 'costOrder': 3, 'title': '结构或新规格升级', 'note': '降级方案', 'changes': ['评估新模具或新 SKU'], 'solves': [points[-1]['id']]},
+        {'id': 'plan-fb-1', 'costTier': '低', 'costOrder': 1, 'title': '先改文案与配件说明', 'note': 'AI 汇总失败后的占位方案', 'changes': ['根据评论补说明书与主图说明'], 'solves': [points[0]['id']]},
+        {'id': 'plan-fb-2', 'costTier': '中', 'costOrder': 2, 'title': '更换关键配件', 'note': 'AI 汇总失败后的占位方案', 'changes': ['升级最常被投诉的配件'], 'solves': [points[min(1, len(points)-1)]['id']]},
+        {'id': 'plan-fb-3', 'costTier': '高', 'costOrder': 3, 'title': '结构或新规格升级', 'note': 'AI 汇总失败后的占位方案', 'changes': ['评估新模具或新 SKU'], 'solves': [points[-1]['id']]},
     ]
     return {'points': points, 'plans': plans}
 
 
+def compact_summaries(summaries: dict) -> dict:
+    """Keep tag summaries; drop bulky group-call traces that bloat the prompt."""
+    raw = _strip_raw(summaries) if isinstance(summaries, dict) else {}
+    out = {
+        'unmetNeeds': raw.get('unmetNeeds') or [],
+        'productActions': raw.get('productActions') or [],
+    }
+    groups = raw.get('groups')
+    compact_dims = []
+    if isinstance(groups, dict):
+        dims = groups.get('dimensions') if isinstance(groups.get('dimensions'), dict) else {}
+        for name, dim in dims.items():
+            if not isinstance(dim, dict):
+                continue
+            entries = dim.get('entries') or dim.get('groups') or []
+            slim = []
+            if isinstance(entries, list):
+                for e in entries[:20]:
+                    if isinstance(e, dict):
+                        slim.append({'main': e.get('main') or e.get('label'), 'count': e.get('count'), 'members': (e.get('members') or [])[:8]})
+                    elif e:
+                        slim.append(str(e))
+            compact_dims.append({'dimension': name, 'groups': slim})
+        if compact_dims:
+            out['groupThemes'] = compact_dims
+    return out
+
+
 def build_prompt(keyword: str, asins: list[str], summaries: dict) -> str:
-    clean = _strip_raw(summaries)
+    clean = compact_summaries(summaries) if isinstance(summaries, dict) else {}
     return (
-        '你是产品升级分析助手。只根据给定的 VOC 标签摘要（不是原始评论）输出 JSON，不要输出其它文字。\n'
-        '要求：列出全部互不相同的 VOC 需求（不要限制为 3 条），以及恰好 3 条 AI 潜在需求。\n'
-        '每条含 id,source(voc|ai),needType(feature_add|improve),urgency(high|mid|low),ease(easy|mid|hard),title,basis,quotes。\n'
-        '另给恰好 3 个产品方案 plans，costTier 为 低/中/高 各一，costOrder 1/2/3，含 title,changes,solves。\n'
+        '你是产品升级分析助手。只根据给定的 VOC 标签摘要（不是原始评论）输出 JSON。\n'
+        '只输出一个 JSON 对象，不要 Markdown 代码块，不要其它文字。\n'
+        '顶层必须恰好是这两个键：{"points":[...],"plans":[...]}。\n'
+        '禁止使用 vocNeeds、aiNeeds、productPlans 或其它键名。\n'
+        'points：列出全部互不相同的 VOC 需求（source 必须是 voc，不要限制为 3 条），外加恰好 3 条 AI 潜在需求（source 必须是 ai）。\n'
+        '每条 point 必须含 id,source,needType,urgency,ease,title,basis,quotes。\n'
+        'source 只能是 voc 或 ai；needType 只能是 feature_add 或 improve；urgency 只能是 high、mid 或 low；ease 只能是 easy、mid 或 hard（不要用中文）。\n'
+        'quotes 必须是字符串数组（没有则 []）。\n'
+        'plans：恰好 3 个方案，costTier 为 低、中、高 各一，costOrder 为 1、2、3，含 id,title,note,changes,solves。\n'
+        'changes 必须是字符串数组；solves 必须是对应 point 的 id 数组。\n'
         f'关键词：{keyword}\nASIN：{json.dumps(asins, ensure_ascii=False)}\n'
         f'摘要：{json.dumps(clean, ensure_ascii=False)}\n'
     )
@@ -473,38 +714,81 @@ def handle_aggregate(user: dict | None, payload: dict, deps: Deps) -> tuple[int,
     selected_points = payload.get('selectedPoints') if isinstance(payload.get('selectedPoints'), list) else None
     degraded = False
     parsed = None
+    degraded_reason = None
+    usages = []
     try:
+        def _complete(prompt_text):
+            if not deps.llm:
+                return None
+            if hasattr(deps.llm, 'complete_ex'):
+                result = deps.llm.complete_ex(prompt_text) or {}
+                usage = result.get('usage') or {}
+                if usage:
+                    usages.append(usage)
+                    _emit('aggregate model finish=%s tokens=%s/%s cost_cny=%s' % (
+                        result.get('finish_reason'), usage.get('prompt_tokens'), usage.get('completion_tokens'),
+                        estimate_ark_cny(usage),
+                    ))
+                if result.get('error'):
+                    raise RuntimeError(result['error'])
+                return result.get('content')
+            return deps.llm.complete(prompt_text)
+
         if selected_points:
             kept = [_valid_point(p) or _valid_point({**p, 'source': p.get('source') or 'mine', 'needType': p.get('needType') or 'improve', 'urgency': p.get('urgency') or 'mid', 'ease': p.get('ease') or 'mid'}) for p in selected_points]
             kept = [p for p in kept if p]
             prompt = build_plans_prompt(keyword, kept)
-            text = deps.llm.complete(prompt) if deps.llm else None
+            text = _complete(prompt)
             plans = []
+            reason = 'empty-model'
             if text:
-                match = re.search(r'\{.*\}', text, re.S)
-                data = json.loads(match.group(0) if match else text)
-                plans = [_valid_plan(p) for p in (data.get('plans') or [])]
-                plans = [p for p in plans if p]
-                plans = sorted(plans, key=lambda p: p['costOrder'])
+                data, reason = parse_model_json(text)
+                if data is not None:
+                    norm = normalize_aggregate(data)
+                    plans = [_valid_plan(p) for p in ((norm or {}).get('plans') or [])]
+                    plans = [p for p in plans if p]
+                    plans = sorted(plans, key=lambda p: p['costOrder'])
+                    reason = None if len(plans) == 3 else f'plans={len(plans)}'
+            if len(plans) != 3 and text:
+                text2 = _complete(build_repair_prompt(prompt, text, reason or 'plans!=3'))
+                if text2:
+                    data, reason2 = parse_model_json(text2)
+                    if data is not None:
+                        norm = normalize_aggregate(data)
+                        plans = [_valid_plan(p) for p in ((norm or {}).get('plans') or [])]
+                        plans = [p for p in plans if p]
+                        plans = sorted(plans, key=lambda p: p['costOrder'])
+                        reason = None if len(plans) == 3 else (reason2 or f'plans={len(plans)}')
             if len(plans) != 3:
                 parsed = fallback_aggregate({'unmetNeeds': [p['title'] for p in kept]}, keyword)
                 parsed['points'] = kept or parsed['points']
                 degraded = True
+                degraded_reason = reason or 'plans!=3'
             else:
                 parsed = {'points': kept, 'plans': plans}
         else:
             prompt = build_prompt(keyword, asins, summaries)
-            text = deps.llm.complete(prompt) if deps.llm else None
-            if text:
-                match = re.search(r'\{.*\}', text, re.S)
-                data = json.loads(match.group(0) if match else text)
-                parsed = validate_aggregate(data)
-    except Exception:
+            text = _complete(prompt)
+            parsed, reason = parse_and_validate(text) if text else (None, 'empty-model')
+            if parsed is None and text:
+                log.info('aggregate first pass failed: %s', reason)
+                text2 = _complete(build_repair_prompt(prompt, text, reason or 'invalid-schema'))
+                parsed, reason = parse_and_validate(text2) if text2 else (None, reason)
+            degraded_reason = None if parsed else reason
+    except Exception as exc:
         parsed = None
+        degraded_reason = f'{type(exc).__name__}'
+        log.warning('aggregate exception: %s', type(exc).__name__)
     if parsed is None:
         parsed = fallback_aggregate(summaries, keyword)
         degraded = True
+        log.warning('aggregate degraded reason=%s', degraded_reason)
+    cost = sum(estimate_ark_cny(u) for u in usages)
     body = {**parsed, 'degraded': degraded, 'failedAsins': failed, 'keyword': keyword, 'asins': asins}
+    if degraded:
+        body['degradedReason'] = degraded_reason or 'unknown'
+    if usages:
+        body['modelUsage'] = {'calls': len(usages), 'costCny': cost, 'tokens': usages}
     return 200, body
 
 
@@ -527,19 +811,44 @@ class ArkMini:
     def __init__(self, key: str | None):
         self._key = key
 
-    def complete(self, prompt: str) -> str:
+    def complete_ex(self, prompt: str) -> dict:
         if not self._key:
             raise RuntimeError('ARK_API_KEY 未配置')
+        import time
+        import urllib.error
         import urllib.request
         body = json.dumps({
             'model': self.MODEL,
             'messages': [{'role': 'user', 'content': prompt}],
             'temperature': 0.2,
+            'max_tokens': 8192,
         }).encode()
         req = urllib.request.Request(self.URL, body, {'Authorization': 'Bearer ' + self._key, 'Content-Type': 'application/json'})
-        with urllib.request.urlopen(req, timeout=60) as resp:
-            data = json.load(resp)
-        return ((data.get('choices') or [{}])[0].get('message') or {}).get('content') or ''
+        t0 = time.time()
+        try:
+            with urllib.request.urlopen(req, timeout=90) as resp:
+                data = json.load(resp)
+        except urllib.error.HTTPError as exc:
+            # do not include the request or the key
+            raise RuntimeError('ARK HTTP ' + str(exc.code)) from exc
+        elapsed = time.time() - t0
+        choice = (data.get('choices') or [{}])[0]
+        content = ((choice.get('message') or {}).get('content')) or ''
+        usage = data.get('usage') or {}
+        log.info(
+            'ark complete finish=%s elapsed=%.1fs prompt_tokens=%s completion_tokens=%s cost_cny=%s',
+            choice.get('finish_reason'), elapsed, usage.get('prompt_tokens'), usage.get('completion_tokens'),
+            estimate_ark_cny(usage),
+        )
+        return {
+            'content': content,
+            'usage': usage,
+            'finish_reason': choice.get('finish_reason'),
+            'elapsed_s': elapsed,
+        }
+
+    def complete(self, prompt: str) -> str:
+        return (self.complete_ex(prompt) or {}).get('content') or ''
 
 
 def live_deps(auth_fn):
