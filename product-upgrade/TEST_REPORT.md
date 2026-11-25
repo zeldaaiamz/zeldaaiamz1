@@ -1,0 +1,203 @@
+# 产品升级 · 测试报告
+
+时间：2026-11-25 19:25（Asia/Shanghai）  
+分支：`proto/product-upgrade`（worktree `/workspace/wt-product-upgrade`）  
+对照：`origin/main` 仍为 `97c0e0e`，**未 push、未合并、未发布 GitHub Pages、未改线上 root-finder 前端。**
+
+依据：`product-upgrade/TEST_PLAN.md`。证据截图：`/workspace/product-upgrade-preview/test/`。
+
+## 结论
+
+后台已接到本分支前端与 ECS `sif-root-finder` 新路由。规则单测、后端单测、RLS、未登录接口与浏览器演示主路径已跑完。  
+**本轮未做真实付费调用：SIF 0 点，VOC ¥0。** 未登录的真实 JWT 烟测（已登录 catalog / lanes / 静默进页 / 复用桶内报告汇总）未跑。  
+请 Hongyan 看完本报告后再决定是否「上线」。上线前不要合并 main。
+
+## 花费
+
+| 项目 | 实际 |
+|------|------|
+| SIF `market_get_keyword_competition` | **0 次 / 0 点**（目录单测用 mock；生产路由未经登录请求） |
+| VOC 任务 | **0 个 / ¥0**（本机点「送 VOC」只走演示，有明确提示） |
+| LLM 聚合 | **0 次真实调用**（单测用 FakeLLM；F0 未连真实报告桶） |
+
+## A. 前端规则单测
+
+命令：`node --test product-upgrade/tests/*.test.js`（本轮新鲜输出：3 files, 0 fail）
+
+| ID | 结果 | 说明 |
+|----|------|------|
+| A1 评论 <50 隐藏 | **通过** | `selection.test.js` |
+| A2 评论 =50 可见 | **通过** | |
+| A3 评论缺失隐藏 | **通过** | |
+| A4 自动勾选顺序 | **通过** | 评论降序，同分评分升序，取 7 |
+| A5 不足 7 全勾 | **通过** | |
+| A6 最多 7，第 8 拒绝 | **通过** | |
+| A7 手动 ASIN 合法/去重 | **通过** | |
+| A8 非法 ASIN 拒绝 | **通过** | |
+| A9 赛道 10 标记 | **通过** | 不改变自动勾选规则 |
+| A10 急需度后难度排序 | **通过** | |
+| A11 全部/VOC/AI/新增功能 | **通过** | |
+| A12 商品去重 | **通过** | |
+| 费用估算 | **通过** | |
+| 登录豁免（auth-mode） | **通过** | localhost 可演示；`github.io` + `?demo=1` **不可**跳过登录 |
+| 报告摘要剥离（extract-summaries） | **通过** | 去掉 reviews/annotations，只留标签摘要 |
+
+## B. 后端单测
+
+命令：`python3 product-upgrade/server/test_product_upgrade.py`（本轮新鲜输出：**16 tests, OK**, 0.022s）
+
+| ID | 结果 | 说明 |
+|----|------|------|
+| B1 无/空/伪造 JWT | **通过** | 401，SIF/LLM 调用 0 |
+| B2 首次 catalog 调 SIF 1 次 | **通过** | mock，计为 2 点口径 |
+| B3 同词+站+北京日缓存 | **通过** | cacheHit，SIF 0 |
+| B4 换日或换词再调 SIF | **通过** | |
+| B5 不含 <50，含基础字段 | **通过** | |
+| B6 lane 10 标记；≥50 即使不在 top48 也出现 | **通过** | |
+| B7 建议勾选与 A4 一致，最多 7 | **通过** | |
+| B8 手动 ASIN 不调 profile | **通过** | 无缓存占位；有缓存补全；SIF 0 |
+| B9 聚合 schema | **通过** | VOC 可 >3 + AI 恰好 3 + 方案成本升序 |
+| B10 畸形/缺字段 fallback | **通过** | 不抛 500，标记 degraded。另增：unmetNeeds 为 `{tag,count}` 时标题用 tag，不再把 dict 字符串化 |
+| B11 failedAsins 标记且不进汇总 ASIN | **通过** | |
+| B12 请求体 raw reviews 剥离 | **通过** | 不得进入模型 prompt |
+| B13 旧接口回归 | **部分通过** | 部署后未登录：`/api/lanes`、`/api/product-upgrade/catalog` 均为 **401**「请先登录选品工具」。`/api/health` 同样 **401**，这是 **sif-root-finder 原有行为**（鉴权在 health 分支之前），不是这次引入。计划里写的 health 200 未达到。 |
+| 新增：按已勾选点重新生成 3 个方案 | **通过** | `selectedPoints` 只生成 plans |
+
+## C. 接口集成
+
+| ID | 结果 | 说明 |
+|----|------|------|
+| C1 带有效 JWT 的 catalog（mock SIF） | **通过（单测层）** | 与 B2–B7 同一套 mock，无独立带真实 JWT 的 HTTP 集成 |
+| C2 部署后无 JWT 打生产新路由 | **通过** | `http://127.0.0.1:8766/api/product-upgrade/catalog?keyword=test&market=US` → 401 |
+| C3 部署后旧接口仍可用 | **部分通过** | 未登录 `/api/lanes` 仍 401（与上线前一致）。**已登录** `/api/lanes` 本轮无 JWT，未实测。服务在更新 `product_upgrade.py` 后仍为 `active`。 |
+| C4 fixture 摘要聚合 | **通过（单测）** | FakeLLM + 畸形 fallback；未打真实 Ark |
+
+## D. Supabase RLS
+
+项目：`gblvyeyoojrgtoipnkag`（迁移名 `product_upgrade_tables_rls`）。**未改** `oiymgpargbesvcfxyksj`。
+
+| ID | 结果 | 说明 |
+|----|------|------|
+| D1 用户 A 插入 run/point/plan | **通过** | 测试行随后删除 |
+| D2 用户 B 读 A 的行 | **通过（受限）** | 库里只有 1 个 `auth.users`，用伪造 jwt sub 模拟 B：读 0 行，不能更新 |
+| D3 A 可更新自己的点，不能改 user_id 为 B | **通过** | |
+| D4 anon 不能读写 | **通过** | revoke anon/public；policy 仅 `authenticated` 且 `(select auth.uid()) = user_id` |
+| D5 表只在 VOC 项目 | **通过** | etsy 项目无 `product_upgrade_*` 表 |
+
+顾问未把这些新表标为 RLS 关闭。既有问题（如 `keyword_worker_lease` RLS 关闭）未动。
+
+## E. 浏览器 e2e
+
+本机 `http://127.0.0.1:8777/product-upgrade/` 演示数据 + Playwright。github.io 主机名用 `--host-resolver-rules=MAP zeldaaiamz.github.io 127.0.0.1` 指到同一静态服务。控制台无业务 JS 报错（图片 CDN 失败已忽略）。
+
+| ID | 结果 | 截图 |
+|----|------|------|
+| E1 赛道深链 `?kw=&market=US&lane=` | **通过** | `e2e-entry-deeplink.png`（本机仍走示例数据，见限制） |
+| E2 选品：隐藏 <50、赛道标记、默认 7、费用 | **通过** | `e2e-pick.png`、`e2e-pick-banner.png` |
+| E3 送 VOC（演示，不提交）进进度 | **通过** | `e2e-submit-progress.png`。提示：「本机预览不会向 VOC 提交任务，也不会产生费用。」 |
+| E4 进度失败态 + 失败 ASIN | **通过（演示）** | `e2e-progress-failed.png`（失败 pill + B0D3D31FVP 已跳过）；结果页同样标明失败 |
+| E5 结果：排序、新增功能标红、报告入口 | **通过** | `e2e-results.png`、`e2e-sort-urgency-ease.png`、`e2e-feature-add-red.png`、`e2e-report-link.png`（演示为「打开示例报告」） |
+| E6 筛选 | **通过** | `e2e-filters.png`（新增功能 5 / 全部 15） |
+| E7 + 观察，刷新后仍在 | **通过** | `e2e-add-point-persist.png`（演示走 localStorage；登录后会 `insertPoint`） |
+| E8 重新生成方案 | **通过（演示）** | `e2e-regen-plans.png`（演示切换两套示例方案；登录后会打 aggregate `selectedPoints`） |
+| E9 结果页 390px | **通过** | `e2e-results-390.png` |
+| E10 未登录 + 模拟 github.io 跳转 `?returnTo=` | **通过** | `e2e-logged-out-redirect.png` → `http://zeldaaiamz.github.io:8777/?returnTo=%2Fproduct-upgrade%2F%3Fdemo%3D1...` |
+| E11 已有 session 静默进入 | **未跑** | 本轮没有可用的真实会话。代码路径与 voc/root-finder 相同：`getSession()`，无 session 则 `returnTo` 跳转（E10/E12 已验证未登录侧）。 |
+| E12 github.io 上 `?demo=1` 不得跳过登录 | **通过** | `e2e-demo-no-bypass.png`，与 E10 同一跳转 |
+
+补充（分支入口，未上线）：
+
+- 切换工具菜单含「产品升级」：`e2e-tool-menu.png`（从本分支 `tool/index.html` 选项截取；直接打开 `/tool/` 无登录会进总站登录页）
+- 赛道库卡片按钮：`e2e-root-finder-entry.png`（从本分支 `library.js` 赛道头截取；未改 main）
+
+代码审阅后的回归：横幅已改为「示例数据 · 本机预览不会提交 VOC、也不会消耗 SIF 点数」；进度页可见提交提示（`#voc-live-status`）。短回归通过。
+
+## F. 真实付费 / 免费汇总
+
+| ID | 结果 | 说明 |
+|----|------|------|
+| F0 复用桶内已完成 VOC 报告做免费汇总 | **未跑** | 下载报告需要用户 JWT 与 Storage 权限，本轮没有会话。聚合链路已用 fixture / FakeLLM 覆盖。 |
+| F1 一轮真实 2 点 + 一份 VOC≤¥5 | **未跑** | 按计划「F0 不足再跑」。本轮选择不花费。 |
+
+## 代码审阅（本执行器自审）
+
+无法再派独立 reviewer 子代理，已按 requesting-code-review 清单对照计划和 diff 自审，并当场修了重要项：
+
+已修：
+
+- 横幅仍写「后台开发中」——已改为本机预览说明。
+- 登录后 `renderGrid` 会把摘要写回「示例名单」——live 模式不再覆盖。
+- 降级汇总把 `{tag,count}` 变成难看的 dict 字符串 —— 改用 tag。
+- 「重新生成方案」登录后只切两套示例 —— 已接到 aggregate `selectedPoints`。
+- 手动 ASIN 登录后不查缓存 —— 已走 `/api/product-upgrade/asin`（仍不调付费 profile）。
+- 提交状态写在选品区，切到进度页就看不见 —— 进度区增加可见状态。
+- 保存 run/point 失败原先吞掉 —— 改为提示用户。
+
+未改、记入限制：见下一节。
+
+## 上线前自查（skill-1793412248291）
+
+- 前端能点的路径，后端都有对应接口（catalog / asin / aggregate / voc_submit_task / 三张表）。本机演示路径明确不提交、不扣点。
+- 主路径与边界：隐藏 <50、最多 7、去重、失败 ASIN、畸形 LLM、未登录、github.io 禁止 demo 跳过，已测。
+- 未测：真实登录后的目录拉取、真实送 VOC、真实报告汇总、静默 session、结果页（未入库）赛道卡按钮。
+- 别扭处已改横幅、进度提示、live 文案、regen、手动 ASIN。
+- **预览已备好，但未经 Hongyan「上线」批准，不推生产。**
+
+## 分支与提交
+
+计划在本地提交本报告之后的 commit。此前原型提交（均未推送）：
+
+- `058c3f8` 页面原型
+- `4ae9687` 急需度/难度排序
+- `88c54be` 新增功能标红 + VOC 全部展示
+
+工作树（提交前）还包括：`product-upgrade/{app.js,index.html,auth-mode.js,selection.js,live.js,TEST_PLAN.md,TEST_REPORT.md,migrations/,server/,tests/}`，`root-finder/library.js`，`tool/index.html`，`docs/superpowers/plans/2026-11-25-product-upgrade-backend.md`。
+
+## 服务器改动与备份
+
+只动了 `sif-root-finder`（`/opt/sif-root-finder/backend/`），只重启该 systemd 服务。未改 voc-worker、keyword-battle-worker、其它 `/opt` 目录、`public.sel_keyword_log`。
+
+| 项 | 路径 |
+|----|------|
+| 现网模块 | `/opt/sif-root-finder/backend/product_upgrade.py`（2026-11-25 19:23 CST，含 fallback 标题修复与按勾选点重生方案） |
+| 现网入口补丁 | `/opt/sif-root-finder/backend/cloud_server.py`（新增 `/api/product-upgrade/*`，并加入 localhost:8777 CORS） |
+| 备份 cloud_server.py（打补丁前） | `/opt/sif-root-finder/backup/product-upgrade-20261125-191650/cloud_server.py`（28874 字节，源文件时间 16:48） |
+| 备份 product_upgrade.py（第二次更新前） | `/opt/sif-root-finder/backup/product-upgrade-20261125-194500/product_upgrade.py`（19943 字节，源文件时间 19:17） |
+| 服务状态 | `sif-root-finder` = active；未登录探测新路由与 `/api/lanes` 均为 401 |
+
+新路由在前端上线前用户从 github.io 走不到，但 API 主机上已经存在。
+
+## 迁移
+
+- 文件：`product-upgrade/migrations/20261125_product_upgrade.sql`
+- 已应用到 `gblvyeyoojrgtoipnkag`，名称 `product_upgrade_tables_rls`
+- 表：`product_upgrade_runs`、`product_upgrade_points`、`product_upgrade_plans`
+- RLS 开启；authenticated 只能读写自己的 `user_id` 行
+
+## 已知限制
+
+1. **结果页（未入库）赛道卡还没有「产品升级」按钮**，入口在本分支的赛道库卡片 + 切换工具。上线后 main 的赛道库才会出现按钮。
+2. **本机 localhost 一律演示**：即使浏览器里有登录态，也不会拉真实目录或提交 VOC（避免预览误消费）。正式站（github.io）登录后才走 live。
+3. **E11 / C3 已登录 / F0 免费真实汇总未跑**，因为本轮没有用户 JWT。
+4. **`/api/health` 未登录 401** 是原有行为。
+5. **VOC「复用」按已完成任务粗匹配**（100 条 / include_variants）。若一份报告打包了多个 ASIN，摘要无法拆到单 ASIN；会整份复用，可能带进其它产品的需求。
+6. 任务级失败时，进度里可能暂时用「所选第一个 ASIN + failure_reason」展示，细粒度失败依赖 VOC 任务字段。
+7. 手动 ASIN 无缓存时用占位（评论数记 50 以便可见），**不**花 2 点打 `market_get_asin_profile`。
+8. 演示里「打开示例报告」是对话框；登录后才跳 `../voc/report/?task=`。
+9. RLS 跨用户只用了伪造 jwt sub（库中仅 1 个真实用户）。
+10. 既有 `keyword_worker_lease` RLS 关闭等问题未在本次修复。
+
+## 「上线」具体会做的事
+
+Hongyan 在本对话亲自说「上线」之后，才应执行：
+
+1. 把 `proto/product-upgrade` rebase/merge 进 `zeldaaiamz1` 的 **main**。
+2. **push** 到 `zeldaaiamz/zeldaaiamz1`，让 GitHub Pages 发布：
+   - `https://zeldaaiamz.github.io/zeldaaiamz1/product-upgrade/`
+   - 总站「切换工具」出现「产品升级」
+   - **线上** root-finder 赛道库卡片出现「产品升级」按钮（深链 `../product-upgrade/?kw=&market=&lane=`）
+3. 后台路由已在 `https://47.98.137.124`，一般不必再发服务；除非上线前又改了 `product_upgrade.py`。
+4. **不会**改 etsy 项目、voc-worker、keyword-battle-worker、`public.sel_keyword_log`。
+5. 上线后第一次用某个关键词会消耗 **2 SIF 点**（当日缓存命中则 0）；「送 VOC」走现有 `voc_submit_task`，受 **¥5/任务** 上限约束。建议先复用已有完成报告做一次 F0，再决定是否跑 F1。
+
+当前 **不要** 执行以上步骤。

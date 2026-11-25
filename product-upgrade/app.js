@@ -7,9 +7,22 @@
   const $ = (id) => document.getElementById(id);
   const params = new URLSearchParams(location.search);
 
+  const AuthMode = window.ProductUpgradeAuth || {
+    isLocalHost: (h) => h === 'localhost' || h === '127.0.0.1',
+    isAuthExempt: (h) => h === 'localhost' || h === '127.0.0.1',
+    showDemoBanner: (h) => h === 'localhost' || h === '127.0.0.1',
+  };
+  const Sel = window.ProductUpgradeSelection;
+  const Live = window.ProductUpgradeLive;
+  let supabaseClient = null;
+  let session = null;
+  let liveMode = false;
+  let liveRunId = null;
+  let reuseByAsin = {};
+
   function isDemo() {
-    if (params.get('demo') === '1') return true;
-    return ['localhost', '127.0.0.1'].includes(location.hostname);
+    // github.io 上即使带 ?demo=1 也不得跳过登录或假装已接通后台。
+    return AuthMode.isAuthExempt(location.hostname, location.search);
   }
 
   function currentView() {
@@ -50,11 +63,9 @@
 
   function autoTick() {
     selected.clear();
-    const ranked = products
-      .filter((p) => p.ratingCount != null)
-      .slice()
-      .sort((a, b) => (b.ratingCount - a.ratingCount) || ((a.starRating ?? 99) - (b.starRating ?? 99)));
-    ranked.slice(0, MAX).forEach((p) => selected.add(p.asin));
+    const vis = Sel ? Sel.visibleProducts(products) : products.filter((p) => p.ratingCount != null && p.ratingCount >= 50);
+    const ticks = Sel ? Sel.autoTick(vis, MAX) : vis.slice().sort((a, b) => (b.ratingCount - a.ratingCount) || ((a.starRating ?? 99) - (b.starRating ?? 99))).slice(0, MAX).map((p) => p.asin);
+    ticks.forEach((a) => selected.add(a));
   }
 
   function estimate() {
@@ -124,8 +135,15 @@
       </article>`;
     }).join('');
     const shown = products.length;
-    $('picker-summary').textContent =
-      `示例名单展示评论 ≥50 的 ${shown} 个商品（本词可见相关商品不足 48 个，未编造凑数）。另有 ${DATA.hiddenBelow50} 个评论不足 50 的已隐藏。默认勾选 7 个：先看评论数、同样多时优先评分偏低。最多勾选 ${MAX} 个。`;
+    if (liveMode) {
+      const hidden = products._hiddenBelow50 != null ? products._hiddenBelow50 : DATA.hiddenBelow50;
+      $('picker-summary').textContent =
+        `已载入评论 ≥50 的 ${shown} 个商品` + (hidden ? `，另外隐藏了 ${hidden} 个评论不足 50 的商品。` : '。') +
+        `默认勾选评论多且评分偏低的最多 ${MAX} 个。`;
+    } else {
+      $('picker-summary').textContent =
+        `示例名单展示评论 ≥50 的 ${shown} 个商品（本词可见相关商品不足 48 个，未编造凑数）。另有 ${DATA.hiddenBelow50} 个评论不足 50 的已隐藏。默认勾选 7 个：先看评论数、同样多时优先评分偏低。最多勾选 ${MAX} 个。`;
+    }
     renderCost();
   }
 
@@ -139,24 +157,43 @@
     return demoSelectionForStages.cache.length ? demoSelectionForStages.cache : selectedProducts();
   }
 
+  function setVocNotice(text) {
+    ['voc-notice', 'voc-live-status'].forEach((id) => {
+      const el = $(id);
+      if (el) el.textContent = text || '';
+    });
+  }
+
+  function stageIsFail(task) {
+    return task && (task.status === '失败' || task.stage === '失败');
+  }
+
   function renderVoc(done) {
     const task = DATA.vocTask;
     const list = demoSelectionForStages();
     const failedMap = Object.fromEntries((task.failed || []).map((f) => [f.asin, f.reason]));
     const flags = list.filter((p) => failedMap[p.asin]).map((p) => ({ ...p, reason: failedMap[p.asin] }));
     const ok = list.filter((p) => !failedMap[p.asin]);
-    const stage = done ? '完成' : task.stage;
-    const stages = task.stages;
-    $('task-name').textContent = task.name + ' · 示例';
+    const failedWhole = (task.status === '失败') || (done && stageIsFail(task));
+    const stage = failedWhole ? '失败' : (done ? '完成' : (task.status && task.status !== 'voc' ? task.status : task.stage));
+    const stages = task.stages.includes('失败') ? task.stages : task.stages.concat(['失败']);
+    $('task-name').textContent = (task.name || '产品升级任务') + (liveMode ? '' : ' · 示例');
     $('task-steps').innerHTML = stages.map((s) => {
-      const cls = s === '完成' && !done ? '' : s === stage ? 'current' : stages.indexOf(s) < stages.indexOf(stage) || done ? 'done' : '';
+      if (s === '失败' && !failedWhole) return '';
+      const cls = s === '失败' && failedWhole ? 'current failed' : s === '完成' && !done ? '' : s === stage ? 'current' : stages.indexOf(s) < stages.indexOf(stage) || (done && s !== '失败') ? 'done' : '';
       return `<span class="step-pill ${cls}">${esc(s)}</span>`;
     }).join('');
-    const pct = done ? 100 : 62;
+    const pct = done || failedWhole ? 100 : 62;
     $('task-bar').style.width = pct + '%';
-    $('task-progress-text').textContent = done
-      ? `已完成。实际采集示例 ${ok.length * 100} 条（失败已跳过），可打开示例报告。`
-      : `当前阶段：${stage}。已采集 ${task.collected} / ${list.length * 100} 条，已标注 ${task.annotated} 条（示例数字）。`;
+    $('task-progress-text').textContent = failedWhole
+      ? (`任务失败：${esc(task.failure_reason || (task.failed && task.failed[0] && task.failed[0].reason) || '请查看失败原因后重试')}。`)
+      : done
+        ? (liveMode
+          ? `已完成。成功 ${ok.length} 个商品` + (flags.length ? `，失败 ${flags.length} 个已跳过` : '') + '，可打开报告。'
+          : `已完成。实际采集示例 ${ok.length * 100} 条（失败已跳过），可打开示例报告。`)
+        : (liveMode
+          ? `当前阶段：${stage}。已采集 ${task.collected || 0} 条，已标注 ${task.annotated || 0} 条。`
+          : `当前阶段：${stage}。已采集 ${task.collected} / ${list.length * 100} 条，已标注 ${task.annotated} 条（示例数字）。`);
     $('task-asins').innerHTML = list.map((p) => {
       const fail = failedMap[p.asin];
       const reused = p.reused;
@@ -173,7 +210,7 @@
     const failed = (DATA.vocTask.failed || []).filter((f) => list.some((p) => p.asin === f.asin));
     $('results-task').innerHTML = `
       <div class="steps"><span class="step-pill done">排队中</span><span class="step-pill done">抓评论</span><span class="step-pill done">标注中</span><span class="step-pill done">生成报告</span><span class="step-pill current">完成</span></div>
-      <p>示例任务已完成。成功 ${list.length - failed.length} 个商品，失败 ${failed.length} 个已跳过。</p>
+      <p>${liveMode ? '任务已完成' : '示例任务已完成'}。成功 ${list.length - failed.length} 个商品，失败 ${failed.length} 个已跳过。</p>
       ${failed.map((f) => `<p class="hint" style="color:var(--fail)">${esc(f.asin)} · ${esc(f.reason)}</p>`).join('')}`;
   }
 
@@ -347,10 +384,10 @@
         <div class="field"><label for="point-basis">依据</label><textarea id="point-basis" required maxlength="400" placeholder="你看到的现象，或和评论的关系"></textarea></div>
         <div class="field"><label for="point-quote">评论原话（可选）</label><input id="point-quote" maxlength="200" placeholder="英文或中文原话"></div>
         <div class="form-actions">
-          <button class="primary" type="submit">保存到本机</button>
+          <button class="primary" type="submit">${liveMode ? '保存' : '保存到本机'}</button>
           <button class="outline" type="button" id="cancel-point">取消</button>
         </div>
-        <p class="hint">保存后会按急需度、再按改进难度插入到列表对应位置。仅存于本浏览器 localStorage，不会上传。</p>
+        <p class="hint">保存后会按急需度、再按改进难度插入到列表对应位置。${liveMode ? '登录后会写入你的账号。' : '仅存于本浏览器 localStorage，不会上传。'}</p>
       </form>`;
     $('cancel-point').onclick = () => { $('point-form-slot').innerHTML = ''; };
     $('point-form').onsubmit = (ev) => {
@@ -370,7 +407,14 @@
       extraPoints.push(item);
       checkedPoints.add(item.id);
       saveExtra(STORAGE_POINTS, extraPoints);
-      $('point-form-slot').innerHTML = '<p class="msg ok">已保存到本机，并按优先级插入列表。</p>';
+      if (liveMode && liveRunId && session && Live) {
+        Live.insertPoint(supabaseClient, {
+          run_id: liveRunId, user_id: session.user.id, source: 'mine', need_type: item.needType,
+          urgency: item.urgency, ease: item.ease, title: item.title, basis: item.basis || '',
+          quotes: item.quotes || [], is_user_added: true,
+        }).then((row) => { if (row && row.id) item.id = row.id; renderPoints(); renderPlans(); }).catch(() => {});
+      }
+      $('point-form-slot').innerHTML = '<p class="msg ok">已保存，并按优先级插入列表。</p>';
       renderPoints();
       renderPlans();
     };
@@ -410,7 +454,16 @@
       };
       extraPlans.push(item);
       saveExtra(STORAGE_PLANS, extraPlans);
-      $('plan-form-slot').innerHTML = '<p class="msg ok">已保存到本机，并按成本插入对应位置。</p>';
+      if (liveMode && liveRunId && session && Live && Live.insertPlan) {
+        Live.insertPlan(supabaseClient, {
+          run_id: liveRunId, user_id: session.user.id, cost_tier: item.costTier, cost_order: item.costOrder,
+          title: item.title, note: item.note || '', changes: item.changes || [], solves: item.solves || [], is_user_added: true,
+        }).then((row) => { if (row && row.id) item.id = row.id; renderPlans(); }).catch(() => {});
+        item.note = '我添加的方案';
+      }
+      $('plan-form-slot').innerHTML = liveMode
+        ? '<p class="msg ok">已保存，并按成本插入对应位置。</p>'
+        : '<p class="msg ok">已保存到本机，并按成本插入对应位置。</p>';
       renderPlans();
     };
   }
@@ -424,7 +477,7 @@
       b.setAttribute('aria-pressed', String(b.dataset.view === view));
     });
     if (view === 'pick') renderGrid();
-    if (view === 'voc') renderVoc(false);
+    if (view === 'voc') renderVoc(DATA.vocTask.status === '完成' || DATA.vocTask.status === '失败');
     if (view === 'results') {
       renderResultsTask();
       renderPoints();
@@ -433,7 +486,7 @@
   }
 
   function bind() {
-    $('demo-banner').hidden = !isDemo();
+    $('demo-banner').hidden = !AuthMode.showDemoBanner(location.hostname, location.search);
     document.querySelector('.demo-switch').addEventListener('click', (e) => {
       const b = e.target.closest('[data-view]');
       if (b) setView(b.dataset.view);
@@ -449,11 +502,7 @@
     });
     $('add-asin').onclick = addManual;
     $('manual-asin').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addManual(); } });
-    $('send-voc').onclick = () => {
-      if (!selected.size) return;
-      demoSelectionForStages.cache = selectedProducts();
-      setView('voc');
-    };
+    $('send-voc').onclick = () => { submitVocFlow(); };
     $('open-report-voc').onclick = openReport;
     $('open-report-done').onclick = openReport;
     $('point-filters').addEventListener('click', (e) => {
@@ -464,10 +513,7 @@
     });
     $('add-point-btn').onclick = showPointForm;
     $('add-plan-btn').onclick = showPlanForm;
-    $('regen-plans').onclick = () => {
-      planSet += 1;
-      renderPlans();
-    };
+    $('regen-plans').onclick = () => { regeneratePlans(); };
     $('points').addEventListener('change', (e) => {
       const input = e.target.closest('input[data-point]');
       if (!input) return;
@@ -478,7 +524,15 @@
     window.addEventListener('popstate', () => renderAll(currentView()));
   }
 
-  function addManual() {
+  function pushManualProduct(p, note) {
+    products.unshift(p);
+    if (selected.size < MAX) selected.add(p.asin);
+    $('manual-asin').value = '';
+    $('manual-msg').textContent = note;
+    renderGrid();
+  }
+
+  async function addManual() {
     const raw = $('manual-asin').value.trim().toUpperCase();
     const msg = $('manual-msg');
     if (!/^[A-Z0-9]{10}$/.test(raw)) {
@@ -492,9 +546,30 @@
       renderGrid();
       return;
     }
-    products.unshift({
+    if (liveMode && session && Live) {
+      try {
+        const data = await Live.request('/api/product-upgrade/asin?asin=' + encodeURIComponent(raw), { token: session.access_token });
+        const src = data.product || {};
+        pushManualProduct({
+          asin: raw,
+          title: src.title || raw,
+          price: src.price ?? null,
+          imageUrl: src.imageUrl || src.img || '',
+          ratingCount: src.ratingCount != null ? src.ratingCount : 50,
+          starRating: src.starRating ?? null,
+          firstAvailableDate: src.firstAvailableDate || null,
+          fromLane: false,
+          reused: false,
+          manual: true,
+        }, data.placeholder ? '已加入名单。缓存里没有资料，先用占位，未消耗 SIF 点数。' : '已加入名单，并用本地缓存补全资料（未消耗 SIF 点数）。');
+        return;
+      } catch (err) {
+        msg.textContent = '读取资料失败，先加入占位：' + (err.message || err);
+      }
+    }
+    pushManualProduct({
       asin: raw,
-      title: '手动添加的商品（示例，无抓取资料）',
+      title: liveMode ? raw : '手动添加的商品（示例，无抓取资料）',
       price: null,
       imageUrl: '',
       ratingCount: 50,
@@ -503,15 +578,216 @@
       fromLane: false,
       reused: false,
       manual: true,
-    });
-    if (selected.size < MAX) selected.add(raw);
-    $('manual-asin').value = '';
-    msg.textContent = '已加入名单。没有评论数和主图，仅作占位。';
-    renderGrid();
+    }, '已加入名单。没有评论数和主图，仅作占位。');
+  }
+
+  async function regeneratePlans() {
+    if (!liveMode || !session || !Live) {
+      planSet += 1;
+      renderPlans();
+      return;
+    }
+    const btn = $('regen-plans');
+    const ticked = sortedPoints().filter((p) => checkedPoints.has(p.id));
+    if (!ticked.length) {
+      $('plan-form-slot').innerHTML = '<p class="msg">请先勾选至少 1 个改进点，再重新生成方案。</p>';
+      return;
+    }
+    try {
+      if (btn) btn.disabled = true;
+      const body = await Live.request('/api/product-upgrade/aggregate', {
+        method: 'POST',
+        token: session.access_token,
+        body: {
+          keyword: DATA.lane.keyword,
+          asins: [...selected],
+          failedAsins: DATA.vocTask.failed || [],
+          selectedPoints: ticked,
+        },
+        timeout: 90000,
+      });
+      if (body.plans) DATA.plans = body.plans;
+      if (liveRunId) {
+        try { await Live.replacePlans(supabaseClient, liveRunId, session.user.id, DATA.plans); } catch (err) {
+          $('plan-form-slot').innerHTML = '<p class="msg">方案已生成，但保存失败：' + esc(err.message) + '</p>';
+        }
+      }
+      renderPlans();
+    } catch (err) {
+      $('plan-form-slot').innerHTML = '<p class="msg">重新生成失败：' + esc(err.message || err) + '</p>';
+    } finally {
+      if (btn) btn.disabled = false;
+    }
   }
 
   function openReport() {
+    const id = DATA.vocTask.reportTaskId;
+    if (!isDemo() && id) {
+      window.open('../voc/report/?task=' + encodeURIComponent(id), '_blank', 'noopener,noreferrer');
+      return;
+    }
     $('report-dialog').showModal();
+  }
+
+  async function applyCatalogPayload(payload, laneHint) {
+    if (!payload) return;
+    if (payload.keyword || payload.translation) {
+      DATA.lane.keyword = payload.keyword || DATA.lane.keyword;
+      DATA.lane.translation = payload.translation || DATA.lane.translation;
+      if (payload.weeklySearchVolume != null) DATA.lane.weeklySearchVolume = payload.weeklySearchVolume;
+      if (payload.lane && payload.lane.tags) DATA.lane.tags = payload.lane.tags;
+    }
+    if (Array.isArray(payload.products)) {
+      products.splice(0, products.length, ...payload.products.map((p) => ({ ...p })));
+    }
+    renderLane();
+    selected.clear();
+    (payload.suggestedAsins || []).forEach((a) => selected.add(a));
+    if (!selected.size) autoTick();
+    renderGrid();
+    $('picker-summary').textContent = `已从赛道/关键词载入 ${products.length} 个评论 ≥50 的商品` +
+      (payload.hiddenBelow50 ? `，另外隐藏了 ${payload.hiddenBelow50} 个评论不足 50 的商品。` : '。') +
+      (payload.cacheHit ? '（目录缓存命中，未消耗 SIF 点数）' : payload.cacheHit === false ? '（已请求关键词前 48，消耗 2 点）' : '');
+  }
+
+  async function loadLiveCatalog(token) {
+    const keyword = params.get('kw') || params.get('keyword') || DATA.lane.keyword;
+    const market = params.get('market') || DATA.lane.market || 'US';
+    const lane = params.get('lane') || '';
+    if (!Live || !token) return false;
+    const path = Live.catalogPath({ keyword, market, lane });
+    const payload = await Live.request(path, { token, timeout: 60000 });
+    liveMode = true;
+    if (payload.hiddenBelow50 != null) products._hiddenBelow50 = payload.hiddenBelow50;
+    await applyCatalogPayload(payload);
+    try {
+      reuseByAsin = await Live.reuseMap(supabaseClient, products.map((p) => p.asin));
+      products.forEach((p) => { if (reuseByAsin[p.asin]) p.reused = true; });
+      renderGrid();
+    } catch (_) { /* 复用查询失败不阻断选品 */ }
+    return true;
+  }
+
+  async function submitVocFlow() {
+    if (!selected.size) return;
+    const notice = $('voc-notice');
+    setVocNotice('');
+    demoSelectionForStages.cache = selectedProducts();
+    if (!liveMode || isDemo()) {
+      setVocNotice('本机预览不会向 VOC 提交任务，也不会产生费用。下面用演示进度看布局。');
+      setView('voc');
+      return;
+    }
+    try {
+      $('send-voc').disabled = true;
+      setVocNotice('正在提交 VOC 任务（不会重复送已标「复用」且可跳过的商品）…');
+      const all = [...selected];
+      const fresh = all.filter((a) => !reuseByAsin[a]);
+      const reused = all.filter((a) => reuseByAsin[a]);
+      const keyword = DATA.lane.keyword;
+      const userId = session.user.id;
+      const run = await Live.saveRun(supabaseClient, {
+        user_id: userId, keyword, market: DATA.lane.market || 'US',
+        lane_id: params.get('lane') || null, asins: all, status: 'voc',
+      });
+      liveRunId = run.id;
+      let task = null;
+      if (fresh.length) {
+        task = await Live.submitVoc(supabaseClient, fresh, keyword);
+        const taskId = task && (task.id || task);
+        if (taskId) await Live.updateRun(supabaseClient, liveRunId, { voc_task_ids: [String(taskId)] });
+      }
+      setVocNotice(fresh.length ? '已提交，正在同步进度。' : '所选商品均可复用历史报告，未新提交 VOC。');
+      setView('voc');
+      if (task) pollVocTask(task.id || task);
+      else if (!fresh.length) finishFromReuse(reused);
+    } catch (err) {
+      setVocNotice('提交失败：' + (err.message || err));
+      $('send-voc').disabled = false;
+    }
+  }
+
+  async function pollVocTask(taskId) {
+    const phases = { '排队中': 0, '抓评论': 1, '标注中': 2, '生成报告': 3, '完成': 4, '失败': 4 };
+    for (let i = 0; i < 180; i++) {
+      try {
+        const task = await Live.fetchTask(supabaseClient, taskId);
+        if (task) {
+          DATA.vocTask.status = task.status === '失败' ? '失败' : (task.execution_phase || task.status || '排队中');
+          if (task.collected_count != null) DATA.vocTask.collected = task.collected_count;
+          if (task.annotated_count != null) DATA.vocTask.annotated = task.annotated_count;
+          if (task.failure_reason) {
+            DATA.vocTask.failed = [{ asin: (selectedProducts()[0] || {}).asin || '', reason: task.failure_reason }];
+          }
+          if (task.report_path) DATA.vocTask.reportPath = task.report_path;
+          if (task.id) DATA.vocTask.reportTaskId = task.id;
+          if (currentView() === 'voc') renderVoc(DATA.vocTask.status === '完成' || DATA.vocTask.status === '失败');
+          if (task.status === '完成' && task.report_path) {
+            await aggregateFromReports([task]);
+            return;
+          }
+          if (task.status === '失败') return;
+        }
+      } catch (_) {}
+      await new Promise((r) => setTimeout(r, 4000));
+    }
+  }
+
+  async function finishFromReuse(asins) {
+    const tasks = [];
+    const seen = new Set();
+    for (const a of asins) {
+      const info = reuseByAsin[a];
+      if (info && !seen.has(info.taskId)) { seen.add(info.taskId); tasks.push({ id: info.taskId, report_path: info.report_path, status: '完成' }); }
+    }
+    await aggregateFromReports(tasks);
+  }
+
+  async function aggregateFromReports(tasks) {
+    const bucket = window.APP_CONFIG && window.APP_CONFIG.reportBucket;
+    const summaries = [];
+    for (const task of tasks) {
+      if (!task.report_path || !bucket) continue;
+      try {
+        const html = await Live.downloadReport(supabaseClient, bucket, task.report_path);
+        summaries.push(Live.extractSummaries(html));
+      } catch (err) {
+        const n = $('voc-notice');
+        if (n) n.textContent = '读取报告摘要失败：' + err.message;
+      }
+    }
+    const merged = { unmetNeeds: [], groups: [], productActions: [] };
+    for (const s of summaries) {
+      merged.unmetNeeds.push(...(s.unmetNeeds || []));
+      if (s.groups) merged.groups.push(s.groups);
+      merged.productActions.push(...(s.productActions || []));
+    }
+    const token = session && session.access_token;
+    const body = await Live.request('/api/product-upgrade/aggregate', {
+      method: 'POST', token, body: {
+        keyword: DATA.lane.keyword,
+        asins: [...selected],
+        failedAsins: DATA.vocTask.failed || [],
+        summaries: merged,
+      }, timeout: 90000,
+    });
+    if (body.points) {
+      DATA.points = body.points;
+      body.points.forEach((p) => checkedPoints.add(p.id));
+    }
+    if (body.plans) DATA.plans = body.plans;
+    if (body.failedAsins) DATA.vocTask.failed = body.failedAsins;
+    if (liveRunId && session) {
+      try {
+        await Live.updateRun(supabaseClient, liveRunId, { status: 'done', failed_asins: body.failedAsins || [] });
+        await Live.replacePoints(supabaseClient, liveRunId, session.user.id, DATA.points);
+        await Live.replacePlans(supabaseClient, liveRunId, session.user.id, DATA.plans);
+      } catch (err) {
+        const n = $('voc-notice');
+        if (n) n.textContent = (n.textContent || '') + ' 结果已出，但保存到账号失败：' + (err.message || err);
+      }
+    }
+    setView('results');
   }
 
   async function boot() {
@@ -519,14 +795,13 @@
     autoTick();
     bind();
     if (isDemo()) {
-      // Ensure demo=1 is visible in the URL for screenshots / sharing.
-      if (params.get('demo') !== '1' || !params.get('view')) {
+      if (!params.get('view')) {
         const next = new URL(location.href);
-        next.searchParams.set('demo', '1');
         if (!next.searchParams.get('view')) next.searchParams.set('view', currentView());
         history.replaceState({ view: currentView() }, '', next);
       }
       renderAll(currentView());
+      // 本机也可在已登录时拉真实目录（不跳过后面的会话检查以外的路径）
       return;
     }
     if (!window.supabase || !window.APP_CONFIG) {
@@ -542,7 +817,13 @@
       location.replace(home.href);
       return;
     }
+    supabaseClient = client;
+    session = data.session;
     renderAll(currentView());
+    try { await loadLiveCatalog(session.access_token); } catch (err) {
+      const host = document.querySelector('.shell');
+      if (host) host.insertAdjacentHTML('afterbegin', '<p class="msg">载入商品目录失败：' + esc(err.message) + '</p>');
+    }
   }
 
   boot();

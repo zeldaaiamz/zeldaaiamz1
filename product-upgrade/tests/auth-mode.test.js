@@ -1,0 +1,10 @@
+'use strict';
+const assert = require('assert');
+const { isAuthExempt, showDemoBanner } = require('../auth-mode.js');
+assert.strictEqual(isAuthExempt('localhost', '?demo=1'), true);
+assert.strictEqual(isAuthExempt('127.0.0.1', ''), true);
+assert.strictEqual(isAuthExempt('zeldaaiamz.github.io', '?demo=1&view=pick'), false);
+assert.strictEqual(isAuthExempt('zeldaaiamz.github.io', ''), false);
+assert.strictEqual(showDemoBanner('zeldaaiamz.github.io', '?demo=1'), false);
+assert.strictEqual(showDemoBanner('localhost', ''), true);
+console.log('auth-mode.test.js passed');

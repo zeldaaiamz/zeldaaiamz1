@@ -10,9 +10,9 @@
 </head>
 <body>
   <a class="skip" href="#main">跳到内容</a>
-  <!-- 规划：root-finder 赛道卡片将增加「产品升级」按钮，携带 keyword + 前 10 个商品进入本页。本原型未改 root-finder 文件。 -->
+  <!-- 入口：赛道库卡片「产品升级」深链 ?kw=&market=&lane=（本分支已改 root-finder/library.js，未改 main）。 -->
   <div class="demo-banner" id="demo-banner" hidden>
-    <span><strong>示例数据，仅供看布局</strong> · 未连接 VOC / SIF，也不会提交任务</span>
+    <span><strong>示例数据</strong> · 本机预览不会提交 VOC、也不会消耗 SIF 点数。正式站登录后走真实目录与汇总。</span>
     <div class="demo-switch" role="tablist" aria-label="演示阶段">
       <button type="button" data-view="pick" aria-pressed="true">选产品</button>
       <button type="button" data-view="voc" aria-pressed="false">VOC 进行中</button>
@@ -59,6 +59,7 @@
         </div>
         <button class="primary" type="button" id="send-voc">送 VOC</button>
       </div>
+      <p class="hint" id="voc-notice" role="status"></p>
     </section>
 
     <section id="view-voc" class="section" data-view-panel="voc" hidden>
@@ -68,6 +69,7 @@
           <p>示例：一个任务打包本次勾选的商品。失败或评论库未收录的会跳过并标明。</p>
         </div>
       </div>
+      <p class="hint" id="voc-live-status" role="status"></p>
       <article class="task-card">
         <p class="eyebrow" id="task-name"></p>
         <div class="steps" id="task-steps" aria-label="任务阶段"></div>
@@ -132,6 +134,9 @@
 
   <script src="../assets/vendor/supabase.js"></script>
   <script src="../assets/config.js"></script>
+  <script src="auth-mode.js"></script>
+  <script src="selection.js"></script>
+  <script src="live.js"></script>
   <script src="demo-data.js"></script>
   <script src="app.js"></script>
 </body>
