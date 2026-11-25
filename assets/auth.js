@@ -68,6 +68,16 @@
     }
 
     renderMode(mode);
+    if (['127.0.0.1', 'localhost'].includes(location.hostname)) {
+      const note = document.querySelector('.privacy-note');
+      if (note && !document.querySelector('#local-login-note')) {
+        const p = document.createElement('p');
+        p.id = 'local-login-note';
+        p.className = 'privacy-note';
+        p.textContent = '这是本机预览登录。请用邮箱和密码登录；github.io 上的登录状态不会带到这个地址。登录本身不会消耗 SIF 或 VOC 费用。';
+        note.after(p);
+      }
+    }
     document.querySelectorAll('[data-auth-mode]').forEach((button) => {
       button.addEventListener('click', () => {
         renderMode(button.dataset.authMode);

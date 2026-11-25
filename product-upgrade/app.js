@@ -9,8 +9,9 @@
 
   const AuthMode = window.ProductUpgradeAuth || {
     isLocalHost: (h) => h === 'localhost' || h === '127.0.0.1',
-    isAuthExempt: (h) => h === 'localhost' || h === '127.0.0.1',
-    showDemoBanner: (h) => h === 'localhost' || h === '127.0.0.1',
+    isAuthExempt: (h, s) => (h === 'localhost' || h === '127.0.0.1') && !String(s || '').includes('live=1'),
+    isLocalLive: (h, s) => (h === 'localhost' || h === '127.0.0.1') && String(s || '').includes('live=1'),
+    showDemoBanner: (h, s) => (h === 'localhost' || h === '127.0.0.1') && !String(s || '').includes('live=1'),
   };
   const Sel = window.ProductUpgradeSelection;
   const Live = window.ProductUpgradeLive;
@@ -33,6 +34,10 @@
   function setView(view, replace) {
     const next = new URL(location.href);
     if (isDemo()) next.searchParams.set('demo', '1');
+    if (AuthMode.isLocalLive && AuthMode.isLocalLive(location.hostname, location.search)) {
+      next.searchParams.set('live', '1');
+      next.searchParams.delete('demo');
+    }
     next.searchParams.set('view', view);
     if (replace) history.replaceState({ view }, '', next);
     else history.pushState({ view }, '', next);
@@ -486,7 +491,13 @@
   }
 
   function bind() {
-    $('demo-banner').hidden = !AuthMode.showDemoBanner(location.hostname, location.search);
+    const liveLocal = AuthMode.isLocalLive && AuthMode.isLocalLive(location.hostname, location.search);
+    $('demo-banner').hidden = !AuthMode.showDemoBanner(location.hostname, location.search) && !liveLocal;
+    if (liveLocal) {
+      const label = document.querySelector('#demo-banner span');
+      if (label) label.innerHTML = '<strong>本机真实模式</strong> · 已关闭示例数据，将使用登录会话调用真实目录、VOC 与汇总（可能消耗 SIF 点数或 VOC 费用）';
+      document.querySelectorAll('.demo-switch').forEach((el) => { el.hidden = true; });
+    }
     document.querySelector('.demo-switch').addEventListener('click', (e) => {
       const b = e.target.closest('[data-view]');
       if (b) setView(b.dataset.view);
@@ -813,7 +824,8 @@
     const { data, error } = await client.auth.getSession();
     if (error || !data.session) {
       const home = new URL('../', location.href);
-      home.searchParams.set('returnTo', location.pathname + location.search);
+      const returnTo = location.pathname + location.search;
+      home.searchParams.set('returnTo', returnTo);
       location.replace(home.href);
       return;
     }
