@@ -429,7 +429,14 @@ window.PRODUCT_UPGRADE_DEMO = {
       "quotes": [
         "Pieces keep falling out once I hung it on the window.",
         "The fit is loose — had to tape the back so it wouldn’t collapse."
-      ]
+      ],
+      "urgency": "high",
+      "ease": "mid",
+      "mentionShare": 24,
+      "negativeShare": 28,
+      "urgencyNote": "提及率 24%，差评中约 28% 提到拼完后散开或掉块。",
+      "easeNote": "需要调整咬合公差或背板，比改文案难，但不必换色料。",
+      "examplePriority": true
     },
     {
       "id": "voc-2",
@@ -440,7 +447,14 @@ window.PRODUCT_UPGRADE_DEMO = {
       "quotes": [
         "The suction cup lasted one afternoon in the sun and then dropped.",
         "Wish it came with a hook that actually holds the finished puzzle."
-      ]
+      ],
+      "urgency": "high",
+      "ease": "easy",
+      "mentionShare": 19,
+      "negativeShare": 34,
+      "urgencyNote": "提及率 19%，差评中约 34% 提到吸盘不牢或整幅掉落。",
+      "easeNote": "更换承重挂钩或吸盘即可，不必改拼图本体。",
+      "examplePriority": true
     },
     {
       "id": "voc-3",
@@ -451,7 +465,14 @@ window.PRODUCT_UPGRADE_DEMO = {
       "quotes": [
         "Colors are much paler than the photos once the sun hits them.",
         "Looks milky, not like stained glass."
-      ]
+      ],
+      "urgency": "mid",
+      "ease": "hard",
+      "mentionShare": 13,
+      "negativeShare": 17,
+      "urgencyNote": "提及率 13%，差评中约 17% 提到日照下发白、和主图不符。",
+      "easeNote": "要换耐候色料或基材，涉及供应链，周期较长。",
+      "examplePriority": true
     },
     {
       "id": "voc-4",
@@ -462,7 +483,14 @@ window.PRODUCT_UPGRADE_DEMO = {
       "quotes": [
         "No real instructions — had to guess which side faces the sun.",
         "Took my mom almost two hours; the pieces look too similar."
-      ]
+      ],
+      "urgency": "mid",
+      "ease": "easy",
+      "mentionShare": 8,
+      "negativeShare": 11,
+      "urgencyNote": "提及率 8%，差评中约 11% 提到说明书不清、首次拼装过久。",
+      "easeNote": "重写说明书、标正反面和编号即可，改动成本低。",
+      "examplePriority": true
     },
     {
       "id": "ai-1",
@@ -473,7 +501,12 @@ window.PRODUCT_UPGRADE_DEMO = {
       "quotes": [
         "Bought this as a gift but it arrived in a plain poly bag.",
         "Would repurchase if it felt more gift-ready."
-      ]
+      ],
+      "urgency": "mid",
+      "ease": "mid",
+      "urgencyNote": "示例判断：标题普遍打礼物，开箱体验缺口会直接损失复购与送礼场景。",
+      "easeNote": "需要礼盒与配件设计，不必改产品结构。",
+      "examplePriority": true
     },
     {
       "id": "ai-2",
@@ -484,7 +517,12 @@ window.PRODUCT_UPGRADE_DEMO = {
       "quotes": [
         "Do you make a matching set for other windows?",
         "I want one for the kitchen and one for the porch."
-      ]
+      ],
+      "urgency": "low",
+      "ease": "hard",
+      "urgencyNote": "示例判断：属于延伸销售机会，不是当前差评主因。",
+      "easeNote": "要新开多款 SKU 与套装运营，投入较大。",
+      "examplePriority": true
     },
     {
       "id": "ai-3",
@@ -495,7 +533,12 @@ window.PRODUCT_UPGRADE_DEMO = {
       "quotes": [
         "Only looks good for an hour in the afternoon.",
         "Need something that still works in a north-facing window."
-      ]
+      ],
+      "urgency": "mid",
+      "ease": "mid",
+      "urgencyNote": "示例判断：使用场景受日照限制，补展示方案能拉长使用时长。",
+      "easeNote": "可配小灯或支架，属于配件开发，不必改拼图本体。",
+      "examplePriority": true
     }
   ],
   "plans": [

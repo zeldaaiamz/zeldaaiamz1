@@ -118,13 +118,29 @@ a{color:inherit}
 .flag-list{margin:12px 0 0;padding:0;display:grid;gap:8px}
 .flag-list li{list-style:none;background:var(--fail-bg);color:var(--fail);border-radius:10px;padding:10px 12px;font-size:13px}
 
+.sort-note{font-size:13px;color:#4a5851;margin:0 0 12px;padding:10px 12px;background:#f1f5ee;border-radius:10px;line-height:1.55}
 .points{display:grid;gap:12px}
 .point{
   background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:16px 18px;
-  display:grid;grid-template-columns:auto 1fr;gap:12px 14px;align-items:start;
+  display:grid;grid-template-columns:auto auto 1fr;gap:12px 14px;align-items:start;
 }
+.point-rank{
+  width:28px;height:28px;border-radius:9px;background:var(--green);color:var(--lime);
+  display:grid;place-items:center;font-size:13px;font-weight:800;margin-top:2px;
+}
+.point-meta{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
 .point h3{margin:0 0 6px;font-size:16px}
-.point .basis,.point .quotes{font-size:13px;color:#4a5851;margin:0}
+.point .basis,.point .quotes,.point .evidence{font-size:13px;color:#4a5851;margin:0}
+.point .evidence{margin:0 0 6px}
+.badge.urgency-high{color:var(--fail);background:var(--fail-bg)}
+.badge.urgency-mid{color:var(--warn);background:var(--warn-bg)}
+.badge.urgency-low{color:#5c675f;background:#eef1ec}
+.badge.ease-easy{color:var(--pass);background:var(--pass-bg)}
+.badge.ease-mid{color:var(--warn);background:var(--warn-bg)}
+.badge.ease-hard{color:#5c3a2a;background:#f3e6dc}
+.point label{display:flex;align-items:center;margin-top:6px}
+.point label input{width:16px;height:16px;accent-color:var(--green)}
+.form-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .quotes{padding-left:18px;margin:8px 0 0}
 .quotes li{margin:4px 0;font-style:italic}
 .add-row{margin-top:10px}
@@ -163,6 +179,8 @@ footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--line);font-si
   .shell{padding:16px 16px 90px}
 }
 @media(max-width:640px){
+  .form-row{grid-template-columns:1fr}
+  .point{grid-template-columns:auto auto 1fr;gap:8px 10px}
   .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .topnav,.demo-banner{padding-left:14px;padding-right:14px}
   .lane-card{padding:16px}

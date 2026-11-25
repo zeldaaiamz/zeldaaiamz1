@@ -194,8 +194,42 @@
   let planSet = 0;
   const checkedPoints = new Set(DATA.points.map((p) => p.id));
 
+  // 正式流水线：汇总提示词（aggregation prompt）需为每个改进点输出 urgency（高/中/低）
+  // 与 ease（易/中/难）。VOC 点应附带 mentionShare / negativeShare 作为急需度依据；
+  // AI 点附判断理由。前端按急需度降序、同档内改进难度升序排列。本原型用示例字段，不调用模型。
+  const URGENCY_RANK = { high: 3, mid: 2, low: 1 };
+  const EASE_RANK = { easy: 1, mid: 2, hard: 3 };
+  const URGENCY_LABEL = { high: '高', mid: '中', low: '低' };
+  const EASE_LABEL = { easy: '易', mid: '中', hard: '难' };
+
+  function normalizePoint(p) {
+    const urgency = URGENCY_RANK[p.urgency] ? p.urgency : 'mid';
+    const ease = EASE_RANK[p.ease] ? p.ease : 'mid';
+    return { ...p, urgency, ease };
+  }
+
   function allPoints() {
-    return DATA.points.concat(extraPoints);
+    return DATA.points.concat(extraPoints).map(normalizePoint);
+  }
+
+  function sortedPoints() {
+    return allPoints().slice().sort((a, b) => {
+      const urgency = (URGENCY_RANK[b.urgency] || 0) - (URGENCY_RANK[a.urgency] || 0);
+      if (urgency) return urgency;
+      return (EASE_RANK[a.ease] || 9) - (EASE_RANK[b.ease] || 9);
+    });
+  }
+
+  function urgencyEvidence(p) {
+    if (p.source === 'voc' && (p.mentionShare != null || p.negativeShare != null)) {
+      const bits = [];
+      if (p.mentionShare != null) bits.push(`提及率 ${p.mentionShare}%`);
+      if (p.negativeShare != null) bits.push(`差评中约 ${p.negativeShare}% 提到此问题`);
+      return '依据（示例）：' + bits.join(' · ');
+    }
+    if (p.source === 'ai') return '依据（示例）：' + (p.urgencyNote || 'AI 判断');
+    if (p.source === 'mine') return '依据：你标注的急需度与改进难度';
+    return p.urgencyNote ? '依据（示例）：' + p.urgencyNote : '';
   }
   function allPlans() {
     const base = planSet % 2 === 0 ? DATA.plans : DATA.planAlternates;
@@ -207,15 +241,24 @@
   }
 
   function renderPoints() {
-    $('points').innerHTML = allPoints().map((p) => {
+    const list = sortedPoints();
+    $('points').innerHTML = list.map((p, i) => {
       const quotes = (p.quotes || []).map((q) => `<li>“${esc(q)}”</li>`).join('');
       const sourceClass = p.source === 'ai' ? 'ai' : p.source === 'mine' ? 'warn' : 'pass';
+      const evidence = urgencyEvidence(p);
+      const rank = i + 1;
       return `<article class="point">
-        <label><input type="checkbox" data-point="${esc(p.id)}" ${checkedPoints.has(p.id) ? 'checked' : ''} aria-label="选择改进点"></label>
+        <div class="point-rank" aria-label="优先级 ${rank}">${rank}</div>
+        <label><input type="checkbox" data-point="${esc(p.id)}" ${checkedPoints.has(p.id) ? 'checked' : ''} aria-label="选择改进点 ${esc(p.title)}"></label>
         <div>
-          <span class="badge ${sourceClass}">${esc(p.sourceLabel)}</span>
+          <div class="point-meta">
+            <span class="badge ${sourceClass}">${esc(p.sourceLabel)}</span>
+            <span class="badge urgency-${esc(p.urgency)}">急需度 ${esc(URGENCY_LABEL[p.urgency])}</span>
+            <span class="badge ease-${esc(p.ease)}">改进难度 ${esc(EASE_LABEL[p.ease])}</span>
+          </div>
           <h3>${esc(p.title)}</h3>
-          <p class="basis"><strong>依据：</strong>${esc(p.basis)}</p>
+          ${evidence ? `<p class="evidence">${esc(evidence)}</p>` : ''}
+          <p class="basis"><strong>说明：</strong>${esc(p.basis)}</p>
           ${quotes ? `<ul class="quotes">${quotes}</ul>` : ''}
         </div>
       </article>`;
@@ -244,13 +287,29 @@
     $('point-form-slot').innerHTML = `
       <form class="inline-form" id="point-form">
         <div class="field"><label for="point-title">观察标题</label><input id="point-title" required maxlength="80" placeholder="例如：礼物盒里没有挂绳"></div>
+        <div class="form-row">
+          <div class="field"><label for="point-urgency">急需度</label>
+            <select id="point-urgency" required>
+              <option value="high">高</option>
+              <option value="mid" selected>中</option>
+              <option value="low">低</option>
+            </select>
+          </div>
+          <div class="field"><label for="point-ease">改进难度</label>
+            <select id="point-ease" required>
+              <option value="easy">易</option>
+              <option value="mid" selected>中</option>
+              <option value="hard">难</option>
+            </select>
+          </div>
+        </div>
         <div class="field"><label for="point-basis">依据</label><textarea id="point-basis" required maxlength="400" placeholder="你看到的现象，或和评论的关系"></textarea></div>
         <div class="field"><label for="point-quote">评论原话（可选）</label><input id="point-quote" maxlength="200" placeholder="英文或中文原话"></div>
         <div class="form-actions">
           <button class="primary" type="submit">保存到本机</button>
           <button class="outline" type="button" id="cancel-point">取消</button>
         </div>
-        <p class="hint">仅存于本浏览器 localStorage，不会上传。</p>
+        <p class="hint">保存后会按急需度、再按改进难度插入到列表对应位置。仅存于本浏览器 localStorage，不会上传。</p>
       </form>`;
     $('cancel-point').onclick = () => { $('point-form-slot').innerHTML = ''; };
     $('point-form').onsubmit = (ev) => {
@@ -262,18 +321,20 @@
         title: $('point-title').value.trim(),
         basis: $('point-basis').value.trim(),
         quotes: $('point-quote').value.trim() ? [$('point-quote').value.trim()] : [],
+        urgency: $('point-urgency').value,
+        ease: $('point-ease').value,
       };
       extraPoints.push(item);
       checkedPoints.add(item.id);
       saveExtra(STORAGE_POINTS, extraPoints);
-      $('point-form-slot').innerHTML = '<p class="msg ok">已保存到本机。</p>';
+      $('point-form-slot').innerHTML = '<p class="msg ok">已保存到本机，并按优先级插入列表。</p>';
       renderPoints();
       renderPlans();
     };
   }
 
   function showPlanForm() {
-    const opts = allPoints().map((p) => `<label style="display:block;font-size:13px"><input type="checkbox" name="solves" value="${esc(p.id)}"> ${esc(p.title)}</label>`).join('');
+    const opts = sortedPoints().map((p) => `<label style="display:block;font-size:13px"><input type="checkbox" name="solves" value="${esc(p.id)}"> ${esc(p.title)}</label>`).join('');
     $('plan-form-slot').innerHTML = `
       <form class="inline-form" id="plan-form">
         <div class="field"><label for="plan-title">方案名称</label><input id="plan-title" required maxlength="80"></div>
