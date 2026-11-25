@@ -420,11 +420,11 @@ def fallback_aggregate(summaries: dict, keyword: str) -> dict:
         })
     points.extend([
         {'id': 'ai-fb-1', 'source': 'ai', 'sourceLabel': 'AI 潜在需求', 'needType': 'improve', 'needTypeLabel': '改进现有',
-         'urgency': 'mid', 'ease': 'mid', 'title': '包装与开箱体验有提升空间', 'basis': '降级占位（示例判断，非正式生成）。', 'quotes': [], 'evidence': {'degraded': True}},
+         'urgency': 'mid', 'ease': 'mid', 'title': '包装与开箱体验有提升空间', 'basis': '降级占位（非正式生成）。', 'quotes': [], 'evidence': {'degraded': True}},
         {'id': 'ai-fb-2', 'source': 'ai', 'sourceLabel': 'AI 潜在需求', 'needType': 'feature_add', 'needTypeLabel': '新增功能',
-         'urgency': 'mid', 'ease': 'mid', 'title': '使用场景配套能力不足', 'basis': '降级占位（示例判断，非正式生成）。', 'quotes': [], 'evidence': {'degraded': True}},
+         'urgency': 'mid', 'ease': 'mid', 'title': '使用场景配套能力不足', 'basis': '降级占位（非正式生成）。', 'quotes': [], 'evidence': {'degraded': True}},
         {'id': 'ai-fb-3', 'source': 'ai', 'sourceLabel': 'AI 潜在需求', 'needType': 'feature_add', 'needTypeLabel': '新增功能',
-         'urgency': 'low', 'ease': 'hard', 'title': '系列化或更大规格的延伸机会', 'basis': '降级占位（示例判断，非正式生成）。', 'quotes': [], 'evidence': {'degraded': True}},
+         'urgency': 'low', 'ease': 'hard', 'title': '系列化或更大规格的延伸机会', 'basis': '降级占位（非正式生成）。', 'quotes': [], 'evidence': {'degraded': True}},
     ])
     plans = [
         {'id': 'plan-fb-1', 'costTier': '低', 'costOrder': 1, 'title': '先改文案与配件说明', 'note': '降级方案', 'changes': ['根据评论补说明书与主图说明'], 'solves': [points[0]['id']]},

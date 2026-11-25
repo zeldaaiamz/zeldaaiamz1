@@ -218,3 +218,28 @@ Hongyan 在本对话亲自说「上线」之后，才应执行：
 - 手动添加的商品单独计数，即使评论 &lt;50 也展示，不再把名单虚增进「≥50」的数字。
 
 服务备份：`/opt/sif-root-finder/backup/product-upgrade-20261125-204200/product_upgrade.py`。只重启了 `sif-root-finder`。
+
+## 2026-11-25 直播测试 #2 失败后的修复（未上线，F0 仍为 ¥0）
+
+现场 F0 卡在 VOC 进度页，出现「彩色玻璃拼图阳光捕捉器 · 示例任务」「已采集 520 / 700 条，已标注 380 条（示例数字）」，全部复用时不进入汇总，刷新 `view=voc` 丢失运行并闪出 28 条示例名单。
+
+根因：`app.js` 启动即把 `PRODUCT_UPGRADE_DEMO` hydrate 进状态，并在 `liveMode` 仍为 false 时 `renderAll`；全部复用的 `finishFromReuse` 未 await；运行未写入 URL；`currentView()` 读取的是初始 URL 快照。
+
+修复（仅 `proto/product-upgrade`，未推、未改线上 Pages，未重启服务）：
+
+- 演示与真实路径分离：`?live=1` / 非本机从不 hydrate、从不渲染 DEMO；`demo-data.js` 仅在 demo 模式加载；真实模式先显示「正在载入真实目录…」，用 `html[data-preview=live]` 在就绪前隐藏主区，杜绝示例名单闪屏和费用条滞留。
+- 全部复用：不调用 `voc_submit_task`，直接「正在根据已有报告汇总…」并进入结果。
+- 运行写入 `product_upgrade_runs`，URL 带 `&run=<id>`，刷新按 status 恢复选品 / 进度 / 结果。
+- 已选卡片加强样式，增加「只看已选」；无标题/主图时显示 ASIN、Amazon 链接和中性占位。
+- 打开报告只走 `../voc/report/?task=<真实任务 id>`，不再弹出示例对话框。
+
+验证（本机 `127.0.0.1:8777`，Playwright 拦截网络，mock 会话 token 为假值，**未使用真实 token，花费 0 SIF / ¥0**）：
+
+- `node --test product-upgrade/tests/*.test.js`：4 files, 0 fail
+- `python3 product-upgrade/server/test_product_upgrade.py`：19 tests OK
+- `python3 product-upgrade/tests/e2e_live_mode.py`：16/16 PASS（含 grep 真实渲染路径无未守护「示例」）
+- 既有演示 e2e `e2e_product_upgrade.py` 仍通过
+
+截图目录：`/workspace/product-upgrade-preview/test/live-e2e/`（`live-e2e-01` … `live-e2e-13`，以及 `RESULTS.json`、`grep-live-paths.txt`）。
+
+仓库内同步改了服务端降级文案（去掉「示例判断」），**只在分支源码，未部署、未重启 sif-root-finder**。仍须 Hongyan 本人「上线」后才推 main / Pages。

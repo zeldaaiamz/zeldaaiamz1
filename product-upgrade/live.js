@@ -211,9 +211,51 @@
     return { run: run.data, points: points.data || [], plans: plans.data || [] };
   }
 
+  const TYPE_LABEL = { feature_add: '新增功能', improve: '改进现有' };
+  const SOURCE_LABEL = { voc: '来自 VOC', ai: 'AI 潜在需求', mine: '我的观察' };
+
+  function mapPoint(row) {
+    if (!row) return null;
+    const source = row.source || 'voc';
+    const needType = row.need_type || row.needType || 'improve';
+    const evidence = row.evidence || {};
+    return {
+      id: row.id,
+      source,
+      sourceLabel: row.sourceLabel || SOURCE_LABEL[source] || '来自 VOC',
+      needType,
+      needTypeLabel: row.needTypeLabel || TYPE_LABEL[needType] || '改进现有',
+      urgency: row.urgency,
+      ease: row.ease,
+      title: row.title,
+      basis: row.basis || '',
+      quotes: row.quotes || [],
+      mentionShare: evidence.mentionShare ?? row.mentionShare,
+      negativeShare: evidence.negativeShare ?? row.negativeShare,
+      urgencyNote: row.urgencyNote || evidence.urgencyNote,
+      is_user_added: !!row.is_user_added,
+      evidence,
+    };
+  }
+
+  function mapPlan(row) {
+    if (!row) return null;
+    return {
+      id: row.id,
+      costTier: row.cost_tier || row.costTier,
+      costOrder: row.cost_order != null ? row.cost_order : row.costOrder,
+      title: row.title,
+      note: row.note || '',
+      changes: row.changes || [],
+      solves: row.solves || [],
+      is_user_added: !!row.is_user_added,
+    };
+  }
+
   root.ProductUpgradeLive = {
     apiBase, request, catalogPath, extractSummaries, asinsOf, isReusableTask, reuseFromTasks, reuseMap,
     submitVoc, fetchTask, downloadReport, saveRun, updateRun, replacePoints, insertPoint, replacePlans, insertPlan, loadRun,
+    mapPoint, mapPlan,
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);
 

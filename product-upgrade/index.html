@@ -7,6 +7,14 @@
   <meta name="color-scheme" content="light">
   <title>产品升级 · 从赛道挖未满足需求</title>
   <link rel="stylesheet" href="styles.css">
+  <script>
+    (function () {
+      var host = location.hostname;
+      var local = host === 'localhost' || host === '127.0.0.1';
+      var liveFlag = /(?:\?|&)live=1(?:&|$)/.test(location.search);
+      document.documentElement.dataset.preview = (local && !liveFlag) ? 'demo' : 'live';
+    })();
+  </script>
 </head>
 <body>
   <a class="skip" href="#main">跳到内容</a>
@@ -29,6 +37,7 @@
     </nav>
   </header>
 
+  <div id="live-loading" hidden>正在载入真实目录…</div>
   <main id="main" class="shell">
     <section class="lane-card" aria-labelledby="lane-title">
       <p class="eyebrow">LANE · 美国站</p>
@@ -50,12 +59,13 @@
         </div>
         <button class="outline" type="button" id="add-asin">添加</button>
         <p class="hint" id="manual-msg" role="status"></p>
+        <label class="only-selected"><input type="checkbox" id="only-selected"> 只看已选</label>
       </div>
       <div id="product-grid" class="grid" aria-live="polite"></div>
       <div class="cost-bar">
         <div>
           <strong id="cost-text">已选 0 / 7</strong>
-          <div class="hint" id="cost-detail">送 VOC 后将按每 ASIN 最多 100 条评论采集（示例估算）。</div>
+          <div class="hint" id="cost-detail">送 VOC 后将按每 ASIN 最多 100 条评论采集。</div>
         </div>
         <button class="primary" type="button" id="send-voc">送 VOC</button>
       </div>
@@ -66,7 +76,7 @@
       <div class="section-head">
         <div>
           <h2>VOC 任务进度</h2>
-          <p>示例：一个任务打包本次勾选的商品。失败或评论库未收录的会跳过并标明。</p>
+          <p id="voc-intro">一个任务打包本次勾选的商品。失败或评论库未收录的会跳过并标明。</p>
         </div>
       </div>
       <p class="hint" id="voc-live-status" role="status"></p>
@@ -77,7 +87,7 @@
         <p class="hint" id="task-progress-text"></p>
         <ul class="asin-status" id="task-asins"></ul>
         <ul class="flag-list" id="task-flags"></ul>
-        <p style="margin:16px 0 0"><button class="outline" type="button" id="open-report-voc" hidden>打开示例报告</button></p>
+        <p style="margin:16px 0 0"><button class="outline" type="button" id="open-report-voc" hidden>打开报告</button></p>
       </article>
     </section>
 
@@ -85,9 +95,9 @@
       <div class="section-head">
         <div>
           <h2>VOC 任务</h2>
-          <p>示例报告已生成。下面的改进点和方案都是演示内容，不是真实模型输出。</p>
+          <p id="results-intro">改进点和方案根据本次报告摘要生成。</p>
         </div>
-        <button class="outline" type="button" id="open-report-done">打开示例报告</button>
+        <button class="outline" type="button" id="open-report-done">打开报告</button>
       </div>
       <article class="task-card" id="results-task"></article>
 
@@ -98,7 +108,7 @@
         </div>
         <button class="outline" type="button" id="add-point-btn">+ 我的观察</button>
       </div>
-      <p class="sort-note" id="points-sort-note">排序规则：越急需改进的越靠前；急需度相同时，越容易改进的越靠前。VOC 的急需度依据提及率与差评占比，AI 点依据模型判断。「新增功能」表示现有产品不具备的能力（本页均为示例数据）。</p>
+      <p class="sort-note" id="points-sort-note">排序规则：越急需改进的越靠前；急需度相同时，越容易改进的越靠前。VOC 的急需度依据提及率与差评占比，AI 点依据模型判断。「新增功能」表示现有产品不具备的能力。</p>
       <div class="point-filters" id="point-filters" role="tablist" aria-label="筛选改进点"></div>
       <div id="point-form-slot"></div>
       <div class="points" id="points"></div>
@@ -106,7 +116,7 @@
       <div class="section-head" style="margin-top:28px">
         <div>
           <h2>产品方案</h2>
-          <p>按实现成本从低到高排列。重新生成只在示例里切换另一组方案，不会调用模型。</p>
+          <p id="plans-intro">按实现成本从低到高排列。可按当前勾选的改进点重新生成方案。</p>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="outline" type="button" id="regen-plans">重新生成方案</button>
@@ -120,7 +130,7 @@
 
   <footer class="shell" style="padding-top:0">
     <span class="footer-mark">PRODUCT UPGRADE</span>
-    <span>从赛道未满足需求到产品方案 · 本页为布局原型</span>
+    <span id="footer-note">从赛道未满足需求到产品方案</span>
   </footer>
 
   <dialog class="report-dialog" id="report-dialog" aria-labelledby="report-dialog-title">
@@ -137,7 +147,13 @@
   <script src="auth-mode.js"></script>
   <script src="selection.js"></script>
   <script src="live.js"></script>
-  <script src="demo-data.js"></script>
+  <script>
+    (function () {
+      if (document.documentElement.dataset.preview === 'demo') {
+        document.write('<script src="demo-data.js"><\/script>');
+      }
+    })();
+  </script>
   <script src="app.js"></script>
 </body>
 </html>

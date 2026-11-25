@@ -1,0 +1,478 @@
+#!/usr/bin/env python3
+"""Headless Playwright e2e for product-upgrade LIVE mode (?live=1).
+
+Mocks Supabase auth/session + table/RPC/storage and the product-upgrade API.
+Uses a fake session object only — never real tokens. No paid SIF/VOC.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+import sys
+from pathlib import Path
+
+from playwright.async_api import async_playwright
+
+ROOT = Path('/workspace/wt-product-upgrade')
+SRC = ROOT / 'product-upgrade'
+OUT = Path('/workspace/product-upgrade-preview/test/live-e2e')
+OUT.mkdir(parents=True, exist_ok=True)
+BASE = (
+    'http://127.0.0.1:8777/product-upgrade/'
+    '?live=1&kw=stain%20glass%20puzzle%20suncatcher&market=US'
+    '&lane=2e14d6a36a08021128a6f819110444ed'
+)
+MOCK_JS = (SRC / 'tests' / 'e2e_live_mock.js').read_text()
+
+# Forbidden demo copy that must never appear in a live-rendered page.
+FORBIDDEN = [
+    '彩色玻璃拼图阳光捕捉器 · 示例任务',
+    '已采集 520 / 700 条',
+    '已标注 380 条（示例数字）',
+    '（示例评分）',
+    '示例名单',
+    '打开示例报告',
+    '依据（示例）',
+    '示例任务已完成',
+    '示例数字',
+]
+
+CATALOG = {
+    'keyword': 'stain glass puzzle suncatcher',
+    'translation': '彩色玻璃拼图阳光捕捉器',
+    'weeklySearchVolume': 12345,
+    'market': 'US',
+    'hiddenBelow50': 11,
+    'topN': 48,
+    'topNFetched': 48,
+    'laneOutsideTop48': [],
+    'cacheHit': True,
+    'suggestedAsins': ['B0H56HW5K2', 'B0H3TCQ2N2'],
+    'products': [
+        {'asin': 'B0H56HW5K2', 'title': 'Stained Glass Suncatcher A', 'price': 12.9, 'imageUrl': 'http://127.0.0.1:8777/product-upgrade/tests/placeholder.png', 'ratingCount': 79, 'starRating': 3.4, 'firstAvailableDate': '2025-08-01', 'fromLane': True, 'reused': False},
+        {'asin': 'B0H3TCQ2N2', 'title': 'Stained Glass Suncatcher B', 'price': 15.5, 'imageUrl': '', 'ratingCount': 264, 'starRating': 3.6, 'firstAvailableDate': '2025-09-01', 'fromLane': True, 'reused': False},
+        {'asin': 'B0H1C51SR2', 'title': 'Reusable historical report item', 'price': 9.9, 'imageUrl': '', 'ratingCount': 27, 'starRating': 4.2, 'firstAvailableDate': '2024-01-01', 'fromLane': False, 'reused': False, 'manual': True},
+        {'asin': 'B0FRESH01AA', 'title': '', 'price': 11.0, 'imageUrl': '', 'ratingCount': 120, 'starRating': 3.8, 'firstAvailableDate': None, 'fromLane': False, 'reused': False},
+        {'asin': 'B0FAIL0001', 'title': '', 'price': 8.0, 'imageUrl': '', 'ratingCount': 88, 'starRating': 3.5, 'firstAvailableDate': None, 'fromLane': False, 'reused': False},
+        {'asin': 'B0H2G93P3K', 'title': 'Not auto ticked', 'price': 13.0, 'imageUrl': '', 'ratingCount': 217, 'starRating': 3.6, 'firstAvailableDate': '2025-07-01', 'fromLane': False, 'reused': False},
+        {'asin': 'B0PLAIN0001', 'title': '', 'price': None, 'imageUrl': '', 'ratingCount': 60, 'starRating': 4.0, 'firstAvailableDate': None, 'fromLane': False, 'reused': False},
+        {'asin': 'B0PLAIN0002', 'title': '', 'price': 7.5, 'imageUrl': '', 'ratingCount': 55, 'starRating': 3.9, 'firstAvailableDate': None, 'fromLane': False, 'reused': False},
+    ],
+}
+
+POINTS = [
+    {'id': 'voc-1', 'source': 'voc', 'sourceLabel': '来自 VOC', 'needType': 'improve', 'needTypeLabel': '改进现有', 'urgency': 'high', 'ease': 'easy', 'title': '挂钩不稳', 'basis': '报告摘要：挂钩松动', 'quotes': ['hook loose'], 'mentionShare': 22, 'negativeShare': 40},
+    {'id': 'ai-1', 'source': 'ai', 'sourceLabel': 'AI 潜在需求', 'needType': 'feature_add', 'needTypeLabel': '新增功能', 'urgency': 'mid', 'ease': 'mid', 'title': '增加窗吸配套件', 'basis': '模型根据摘要判断', 'quotes': []},
+]
+PLANS = [
+    {'id': 'plan-1', 'costTier': '低', 'costOrder': 1, 'title': '加强挂钩', 'changes': ['换金属钩'], 'solves': ['voc-1'], 'note': ''},
+    {'id': 'plan-2', 'costTier': '中', 'costOrder': 2, 'title': '边角打磨', 'changes': ['增加倒角'], 'solves': ['voc-1'], 'note': ''},
+    {'id': 'plan-3', 'costTier': '高', 'costOrder': 3, 'title': '配套吸盘套装', 'changes': ['附赠吸盘'], 'solves': ['ai-1'], 'note': ''},
+]
+PLANS_REGEN = [
+    {'id': 'plan-r1', 'costTier': '低', 'costOrder': 1, 'title': '重新生成：加固挂钩方案', 'changes': ['双层挂钩'], 'solves': ['voc-1'], 'note': '按当前勾选点重新生成'},
+    {'id': 'plan-r2', 'costTier': '中', 'costOrder': 2, 'title': '重新生成：中成本方案', 'changes': ['加强包装'], 'solves': ['voc-1'], 'note': ''},
+    {'id': 'plan-r3', 'costTier': '高', 'costOrder': 3, 'title': '重新生成：高成本方案', 'changes': ['系列化配件'], 'solves': ['ai-1'], 'note': ''},
+]
+
+RESULTS = {}
+
+
+def record(name, ok, **info):
+    RESULTS[name] = {'pass': bool(ok), **info}
+    status = 'PASS' if ok else 'FAIL'
+    print(f'[{status}] {name} {info}')
+    return ok
+
+
+async def shot(page, name, wait=None):
+    if wait:
+        await page.wait_for_selector(wait, timeout=20000)
+    await page.wait_for_timeout(120)
+    path = OUT / name
+    await page.screenshot(path=str(path), full_page=True)
+    print('saved', path, path.stat().st_size)
+    return path
+
+
+def visible_text_ok(text):
+    hits = [s for s in FORBIDDEN if s and s in (text or '')]
+    return hits
+
+
+async def body_text(page):
+    return await page.locator('body').inner_text()
+
+
+async def attach_routes(page, catalog_delay=0.0):
+    async def catalog(route):
+        if catalog_delay:
+            await asyncio.sleep(catalog_delay)
+        await route.fulfill(
+            status=200,
+            content_type='application/json',
+            body=json.dumps(CATALOG),
+        )
+
+    async def aggregate(route):
+        await asyncio.sleep(0.25)
+        payload = {}
+        raw = route.request.post_data
+        if raw:
+            try:
+                payload = json.loads(raw)
+            except Exception:
+                payload = {}
+        if payload.get('selectedPoints'):
+            body = {'plans': PLANS_REGEN, 'points': POINTS}
+        else:
+            failed = payload.get('failedAsins') or []
+            # mixed path includes B0FAIL0001 in selection
+            asins = payload.get('asins') or []
+            if 'B0FAIL0001' in asins and not failed:
+                failed = [{'asin': 'B0FAIL0001', 'reason': '评论库未收录'}]
+            body = {'points': POINTS, 'plans': PLANS, 'failedAsins': failed}
+        await route.fulfill(status=200, content_type='application/json', body=json.dumps(body))
+
+    async def mock_supabase_script(route):
+        await route.fulfill(status=200, content_type='application/javascript; charset=utf-8', body=MOCK_JS)
+
+    async def block_real(route):
+        # Safety net: never hit real Supabase or the cloud API with anything else.
+        await route.fulfill(status=599, content_type='application/json', body='{"error":"blocked-by-e2e-mock"}')
+
+    await page.route(re.compile(r'https://47\.98\.137\.124/.*'), block_real)
+    await page.route(re.compile(r'https://.*\.supabase\.co/.*'), block_real)
+    await page.route('**/assets/vendor/supabase.js', mock_supabase_script)
+    await page.route(re.compile(r'https://47\.98\.137\.124/api/product-upgrade/catalog.*'), catalog)
+    await page.route(re.compile(r'https://47\.98\.137\.124/api/product-upgrade/aggregate'), aggregate)
+
+    await page.add_init_script('window.__PU_POLL_MS = 350;')
+
+
+async def new_page(browser, catalog_delay=0.0):
+    ctx = await browser.new_context(viewport={'width': 1280, 'height': 900})
+    page = await ctx.new_page()
+    logs = []
+    page.on('console', lambda m: logs.append({'type': m.type, 'text': m.text}))
+    page.on('pageerror', lambda e: logs.append({'type': 'pageerror', 'text': str(e)}))
+    page._e2e_logs = logs
+    page._e2e_ctx = ctx
+    await attach_routes(page, catalog_delay=catalog_delay)
+    return page
+
+
+def js_errors(logs):
+    return [
+        x for x in logs
+        if x.get('type') in ('error', 'pageerror')
+        and 'm.media-amazon.com' not in x.get('text', '')
+        and 'ERR_CONNECTION' not in x.get('text', '')
+        and 'Failed to load resource' not in x.get('text', '')
+        and 'blocked-by-e2e-mock' not in x.get('text', '')
+    ]
+
+
+def grep_live_paths():
+    """Prove 示例 strings in app.js live render paths are behind liveMode/isDemo guards."""
+    app = (SRC / 'app.js').read_text()
+    html = (SRC / 'index.html').read_text()
+    issues = []
+    # Every 示例 in executable app.js must be on a line containing liveMode or isDemo, or in a comment, or hydrateDemo-only path.
+    for i, line in enumerate(app.splitlines(), 1):
+        if '示例' not in line:
+            continue
+        stripped = line.strip()
+        if stripped.startswith('//') or stripped.startswith('*') or stripped.startswith('/*'):
+            continue
+        # bind() banner: "已关闭示例数据" is live messaging, allowed
+        if '已关闭示例数据' in line:
+            continue
+        window = '\n'.join(app.splitlines()[max(0, i - 16):i])
+        if 'liveMode' in line or 'isDemo()' in line or 'liveMode' in window or 'isDemo()' in window:
+            continue
+        issues.append(f'app.js:{i}: {stripped}')
+    # index.html: 示例 only allowed in demo-banner (rewritten/hidden in live) and report-dialog (demo openReport only)
+    for i, line in enumerate(html.splitlines(), 1):
+        if '示例' not in line:
+            continue
+        if 'id="demo-banner"' in line or '示例数据' in line:
+            continue
+        if 'report-dialog' in line or '示例 VOC 报告' in line or '本原型不跳转' in line:
+            continue
+        # comments
+        if '<!--' in line:
+            continue
+        issues.append(f'index.html:{i}: {line.strip()}')
+    report = OUT / 'grep-live-paths.txt'
+    report.write_text(
+        'Live-path 示例 grep\n'
+        + ('NO unguarded 示例 in live render paths.\n' if not issues else 'ISSUES:\n' + '\n'.join(issues) + '\n')
+        + '\n--- app.js 示例 lines ---\n'
+        + '\n'.join(f'{n}: {ln}' for n, ln in enumerate(app.splitlines(), 1) if '示例' in ln)
+        + '\n--- index.html 示例 lines ---\n'
+        + '\n'.join(f'{n}: {ln}' for n, ln in enumerate(html.splitlines(), 1) if '示例' in ln)
+    )
+    return issues
+
+
+async def pick_only(page, asins):
+    # Uncheck everything then check requested asins
+    boxes = page.locator('#product-grid input[data-asin]')
+    count = await boxes.count()
+    for i in range(count):
+        box = boxes.nth(i)
+        asin = await box.get_attribute('data-asin')
+        checked = await box.is_checked()
+        want = asin in asins
+        if checked != want:
+            # disabled when at cap and trying to check
+            if not want or not await box.is_disabled():
+                await box.click()
+    # if some wanted were disabled, uncheck extras first already done; retry
+    for i in range(await boxes.count()):
+        box = boxes.nth(i)
+        asin = await box.get_attribute('data-asin')
+        checked = await box.is_checked()
+        want = asin in asins
+        if want and not checked and not await box.is_disabled():
+            await box.click()
+
+
+async def run_flash_and_pick(browser):
+    page = await new_page(browser, catalog_delay=0.9)
+    await page.goto(BASE, wait_until='domcontentloaded', timeout=60000)
+    preview = await page.get_attribute('html', 'data-preview')
+    ready = await page.evaluate('document.body.classList.contains("live-ready")')
+    loading_visible = await page.locator('#live-loading').is_visible()
+    cards_visible = await page.locator('#product-grid .card').count() if ready else 0
+    # If main is hidden, card count in DOM might still be 0
+    text = await body_text(page)
+    hits = visible_text_ok(text)
+    await shot(page, 'live-e2e-01-loading-no-demo-flash.png')
+    record(
+        'pick_no_demo_flash',
+        preview == 'live' and not ready and loading_visible and '示例评分' not in text and not hits,
+        preview=preview, ready=ready, loading_visible=loading_visible,
+        cards_visible=cards_visible, hits=hits, text_head=text[:180],
+    )
+
+    await page.wait_for_selector('body.live-ready', timeout=20000)
+    await page.wait_for_selector('#product-grid .card', timeout=20000)
+    n = await page.locator('#product-grid .card').count()
+    text = await body_text(page)
+    hits = visible_text_ok(text)
+    cost = await page.locator('#cost-text').inner_text()
+    detail = await page.locator('#cost-detail').inner_text()
+    await shot(page, 'live-e2e-02-pick-loaded.png', '#product-grid .card')
+    # 8 catalog cards, not 28 demo; cost bar is from live selection (suggested 2), not demo 7 / ¥3.8
+    ok = (
+        n == 8
+        and not hits
+        and '已选 2 / 7' in cost
+        and '¥3.8' not in detail
+        and '700 条' not in detail
+        and '示例评分' not in text
+    )
+    record('pick_load_no_demo_list', ok, cards=n, cost=cost, detail=detail, hits=hits)
+
+    # missing title/image placeholders + amazon link
+    placeholders = await page.locator('.thumb-placeholder').count()
+    amazon_links = await page.locator('a.asin-link, a.thumb[href*="amazon.com/dp/"]').count()
+    record('missing_art_placeholder', placeholders >= 1 and amazon_links >= 8, placeholders=placeholders, amazon_links=amazon_links)
+
+    # 只看已选
+    await page.check('#only-selected')
+    shown = await page.locator('#product-grid .card').count()
+    selected_cards = await page.locator('#product-grid .card.selected').count()
+    await shot(page, 'live-e2e-03-only-selected.png')
+    record('only_selected_toggle', shown == selected_cards and shown == 2, shown=shown, selected=selected_cards)
+    await page.uncheck('#only-selected')
+    return page
+
+
+async def run_all_reused(page):
+    await pick_only(page, ['B0H1C51SR2'])
+    await page.wait_for_timeout(200)
+    detail = await page.locator('#cost-detail').inner_text()
+    await shot(page, 'live-e2e-04-all-reused-cost.png')
+    record('all_reused_cost', '复用' in detail or '不新扣' in detail, detail=detail)
+
+    await page.click('#send-voc')
+    # Should land on voc aggregating, then results. Capture whichever is visible quickly.
+    try:
+        await page.wait_for_selector('#view-voc:not([hidden])', timeout=4000)
+        voc_text = await page.locator('#view-voc').inner_text()
+        await shot(page, 'live-e2e-05-all-reused-aggregating.png')
+        hits = visible_text_ok(voc_text)
+        record(
+            'all_reused_no_demo_progress',
+            not hits and '示例任务' not in voc_text and '520' not in voc_text and '380' not in voc_text,
+            hits=hits, head=voc_text[:240],
+        )
+    except Exception as err:
+        record('all_reused_no_demo_progress', False, error=str(err))
+
+    await page.wait_for_selector('#view-results:not([hidden])', timeout=20000)
+    await page.wait_for_selector('#points .point', timeout=20000)
+    url = page.url
+    results_text = await page.locator('#view-results').inner_text()
+    hits = visible_text_ok(results_text)
+    await shot(page, 'live-e2e-06-all-reused-results.png', '#points .point')
+    rpc = await page.evaluate('() => (JSON.parse(localStorage.getItem("__PU_E2E_DB")||"{}").rpcCalls||[])')
+    submitted = [c for c in rpc if c.get('name') == 'voc_submit_task']
+    record(
+        'all_reused_to_results',
+        'run=' in url and '挂钩不稳' in results_text and not hits and not submitted,
+        url=url, rpc=rpc, hits=hits,
+    )
+
+    # open report
+    await page.evaluate('window.__lastOpenUrl = null')
+    await page.click('#open-report-done')
+    await page.wait_for_timeout(200)
+    opened = await page.evaluate('window.__lastOpenUrl')
+    record(
+        'all_reused_report_link',
+        isinstance(opened, str) and 'voc/report/' in opened and 'd193603b-reuse-0001' in opened,
+        opened=opened,
+    )
+
+    # reload restores
+    await page.reload(wait_until='domcontentloaded')
+    await page.wait_for_selector('body.live-ready', timeout=20000)
+    await page.wait_for_selector('#view-results:not([hidden]) #points .point', timeout=20000)
+    url2 = page.url
+    text2 = await page.locator('#view-results').inner_text()
+    cards_after = await page.locator('#product-grid .card').count()  # hidden view may still have 0 if not rendered
+    hits = visible_text_ok(await body_text(page))
+    await shot(page, 'live-e2e-07-all-reused-reload.png')
+    record(
+        'all_reused_reload_restores',
+        'run=' in url2 and '挂钩不稳' in text2 and 'view=results' in url2 and not hits,
+        url=url2, hits=hits, cards_in_dom=cards_after,
+    )
+    await page._e2e_ctx.close()
+
+
+async def run_mixed(browser):
+    page = await new_page(browser, catalog_delay=0.0)
+    await page.goto(BASE, wait_until='domcontentloaded', timeout=60000)
+    await page.wait_for_selector('body.live-ready', timeout=20000)
+    await page.wait_for_selector('#product-grid .card', timeout=20000)
+    await pick_only(page, ['B0H1C51SR2', 'B0FRESH01AA', 'B0FAIL0001'])
+    await shot(page, 'live-e2e-08-mixed-pick.png')
+    await page.click('#send-voc')
+    await page.wait_for_selector('#view-voc:not([hidden])', timeout=10000)
+    # collect progress statuses
+    seen = []
+    deadline = asyncio.get_event_loop().time() + 15
+    while asyncio.get_event_loop().time() < deadline:
+        txt = await page.locator('#task-progress-text').inner_text()
+        if txt and (not seen or seen[-1] != txt):
+            seen.append(txt)
+            name = f'live-e2e-09-progress-{len(seen):02d}.png'
+            await shot(page, name)
+        if await page.locator('#view-results:not([hidden])').count():
+            break
+        await page.wait_for_timeout(80)
+    await page.wait_for_selector('#view-results:not([hidden]) #points .point', timeout=20000)
+    results_text = await page.locator('#view-results').inner_text()
+    hits = visible_text_ok(results_text + ' '.join(seen))
+    failed_ok = 'B0FAIL0001' in results_text and ('未收录' in results_text or '失败' in results_text)
+    phases_ok = any('排队中' in s or '抓评论' in s or '标注中' in s for s in seen)
+    no_demo_nums = all('520' not in s and '380' not in s and '示例' not in s for s in seen)
+    url = page.url
+    rpc = await page.evaluate('() => (JSON.parse(localStorage.getItem("__PU_E2E_DB")||"{}").rpcCalls||[])')
+    submitted = [c for c in rpc if c.get('name') == 'voc_submit_task']
+    await shot(page, 'live-e2e-10-mixed-results.png', '#points .point')
+    record(
+        'mixed_progress_to_results',
+        phases_ok and no_demo_nums and failed_ok and '挂钩不稳' in results_text and submitted and 'run=' in url and not hits,
+        seen=seen, url=url, rpc=submitted, hits=hits, failed_ok=failed_ok,
+    )
+    record('failed_asin_flagged', failed_ok, text=results_text[:400])
+
+    # + point persists
+    await page.click('#add-point-btn')
+    await page.fill('#point-title', 'e2e 自建观察：窗框容易刮花')
+    await page.fill('#point-basis', '汇总后仍觉得边框要加护垫')
+    await page.click('#point-form button[type="submit"]')
+    await page.wait_for_selector('#point-form-slot .msg.ok, #points .point:has-text("窗框容易刮花")', timeout=10000)
+    await shot(page, 'live-e2e-11-add-point.png')
+    db = await page.evaluate('() => JSON.parse(localStorage.getItem("__PU_E2E_DB")||"{}")')
+    point_rows = []
+    for rows in (db.get('points') or {}).values():
+        point_rows.extend(rows)
+    persisted = any('窗框容易刮花' in (r.get('title') or '') for r in point_rows)
+    record('add_point_persists', persisted and '窗框容易刮花' in await page.locator('#points').inner_text(), persisted=persisted, n_points=len(point_rows))
+
+    # regenerate
+    await page.click('#regen-plans')
+    try:
+        await page.wait_for_selector('#plans .plan:has-text("重新生成")', timeout=15000)
+    except Exception as err:
+        await shot(page, 'live-e2e-12-regenerate-timeout.png')
+        slot = await page.locator('#plan-form-slot').inner_text()
+        plans_text = await page.locator('#plans').inner_text()
+        record('regenerate_plans', False, error=str(err), slot=slot, head=plans_text[:400])
+        # continue other checks
+    else:
+        await shot(page, 'live-e2e-12-regenerate.png')
+        plans_text = await page.locator('#plans').inner_text()
+        record('regenerate_plans', '重新生成：加固挂钩方案' in plans_text, head=plans_text[:300])
+
+    # report link for mixed (new task id)
+    await page.evaluate('window.__lastOpenUrl = null')
+    await page.click('#open-report-done')
+    await page.wait_for_timeout(200)
+    opened = await page.evaluate('window.__lastOpenUrl')
+    record(
+        'mixed_report_link',
+        isinstance(opened, str) and 'voc/report/' in opened and 'task-mixed-e2e-0001' in opened,
+        opened=opened,
+    )
+
+    # reload restores mixed done run, including user point and failed flag
+    url_before = page.url
+    await page.reload(wait_until='domcontentloaded')
+    await page.wait_for_selector('body.live-ready', timeout=20000)
+    await page.wait_for_selector('#view-results:not([hidden]) #points .point', timeout=20000)
+    text = await page.locator('#view-results').inner_text()
+    hits = visible_text_ok(await body_text(page))
+    await shot(page, 'live-e2e-13-mixed-reload.png')
+    record(
+        'mixed_reload_restores',
+        'run=' in page.url and page.url.split('run=')[-1][:8] in url_before and '挂钩不稳' in text
+        and '窗框容易刮花' in text and 'B0FAIL0001' in text and not hits,
+        url=page.url, hits=hits,
+    )
+    await page._e2e_ctx.close()
+
+
+async def main():
+    grep_issues = grep_live_paths()
+    record('grep_no_ungarded_shili_in_live_paths', not grep_issues, issues=grep_issues)
+
+    async with async_playwright() as p:
+        browser = await p.chromium.launch(headless=True)
+        page = await run_flash_and_pick(browser)
+        await run_all_reused(page)
+        await run_mixed(browser)
+        await browser.close()
+
+    report = {
+        'all_pass': all(v.get('pass') for v in RESULTS.values()),
+        'results': RESULTS,
+        'screenshots': sorted(str(p) for p in OUT.glob('live-e2e-*.png')),
+        'grep': str(OUT / 'grep-live-paths.txt'),
+        'spend': {'sif_points': 0, 'voc_cny': 0, 'note': 'network fully mocked; no real tokens'},
+    }
+    (OUT / 'RESULTS.json').write_text(json.dumps(report, ensure_ascii=False, indent=2))
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    return 0 if report['all_pass'] else 1
+
+
+if __name__ == '__main__':
+    sys.exit(asyncio.run(main()))

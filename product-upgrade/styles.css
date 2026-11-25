@@ -206,3 +206,13 @@ footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--line);font-si
   .lane-card{padding:16px}
   .cost-bar{margin-left:-16px;margin-right:-16px;border-radius:14px 14px 0 0}
 }
+
+#live-loading{display:none;margin:24px auto;max-width:720px;padding:28px 24px;text-align:center;color:#355a49;font-weight:700;background:#fbfcfa;border:1px dashed #c9d4cb;border-radius:16px}
+html[data-preview="live"] body:not(.live-ready) #live-loading{display:block !important}
+html[data-preview="live"] body:not(.live-ready) #main,
+html[data-preview="live"] body:not(.live-ready) .demo-banner{display:none !important}
+.card.selected{border-color:#2f6b4f;box-shadow:0 0 0 3px #2f6b4f55;background:#f4f8f4}
+.card.selected .pick{color:#1e4a36}
+.thumb-placeholder{display:grid;place-items:center;height:100%;padding:8px;text-align:center;font-size:11px;line-height:1.4;color:#5a6b62;background:#e8ece6}
+.only-selected{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:700;color:#355a49;margin-left:auto}
+.title .missing-title{color:#7a8a82;font-weight:500}

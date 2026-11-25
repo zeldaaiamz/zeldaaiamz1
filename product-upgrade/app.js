@@ -1,11 +1,41 @@
 'use strict';
 (function () {
-  const DATA = window.PRODUCT_UPGRADE_DEMO;
-  const MAX = DATA.maxSelect;
+  function blankVocTask(name) {
+    return {
+      name: name || '',
+      status: '排队中',
+      stage: '排队中',
+      stages: ['排队中', '抓评论', '标注中', '生成报告', '完成'],
+      collected: 0,
+      annotated: 0,
+      failed: [],
+      reportTaskId: null,
+      reportPath: null,
+    };
+  }
+  function blankData() {
+    return {
+      maxSelect: 7,
+      reviewsPerAsin: 100,
+      costPerNewAsin: [0.543, 0.586],
+      hiddenBelow50: 0,
+      topN: 48,
+      topNFetched: null,
+      laneOutsideTop48: [],
+      lane: { id: '', keyword: '', translation: '', weeklySearchVolume: null, dataPeriod: '', market: 'US', tags: [] },
+      products: [],
+      points: [],
+      plans: [],
+      planAlternates: [],
+      vocTask: blankVocTask(),
+    };
+  }
+  const DATA = blankData();
+  const MAX = 7;
   const STORAGE_POINTS = 'product-upgrade-demo-points';
   const STORAGE_PLANS = 'product-upgrade-demo-plans';
   const $ = (id) => document.getElementById(id);
-  const params = new URLSearchParams(location.search);
+  function searchParams() { return new URLSearchParams(location.search); }
 
   const AuthMode = window.ProductUpgradeAuth || {
     isLocalHost: (h) => h === 'localhost' || h === '127.0.0.1',
@@ -27,17 +57,19 @@
   }
 
   function currentView() {
-    const v = params.get('view');
+    const v = searchParams().get('view');
     return v === 'voc' || v === 'results' ? v : 'pick';
   }
 
   function setView(view, replace) {
     const next = new URL(location.href);
     if (isDemo()) next.searchParams.set('demo', '1');
-    if (AuthMode.isLocalLive && AuthMode.isLocalLive(location.hostname, location.search)) {
+    if (liveMode || (AuthMode.isLocalLive && AuthMode.isLocalLive(location.hostname, location.search))) {
       next.searchParams.set('live', '1');
       next.searchParams.delete('demo');
     }
+    if (liveRunId) next.searchParams.set('run', liveRunId);
+    else next.searchParams.delete('run');
     next.searchParams.set('view', view);
     if (replace) history.replaceState({ view }, '', next);
     else history.pushState({ view }, '', next);
@@ -63,8 +95,25 @@
     return '';
   }
 
-  const products = DATA.products.map((p) => ({ ...p }));
+  const products = DATA.products;
   const selected = new Set();
+  let onlySelected = false;
+
+  function hydrateDemo() {
+    const src = window.PRODUCT_UPGRADE_DEMO;
+    if (!src) return;
+    const copy = JSON.parse(JSON.stringify(src));
+    DATA.lane = copy.lane;
+    DATA.hiddenBelow50 = copy.hiddenBelow50;
+    DATA.topN = copy.topN || 48;
+    DATA.points = copy.points || [];
+    DATA.plans = copy.plans || [];
+    DATA.planAlternates = copy.planAlternates || [];
+    DATA.vocTask = copy.vocTask || blankVocTask(copy.lane && copy.lane.translation);
+    DATA.reviewsPerAsin = copy.reviewsPerAsin || 100;
+    DATA.costPerNewAsin = copy.costPerNewAsin || [0.543, 0.586];
+    products.splice(0, products.length, ...(copy.products || []).map((p) => ({ ...p })));
+  }
 
   function autoTick() {
     selected.clear();
@@ -113,7 +162,8 @@
 
   function renderGrid() {
     const atCap = selected.size >= MAX;
-    $('product-grid').innerHTML = products.map((p) => {
+    const shown = onlySelected ? products.filter((p) => selected.has(p.asin)) : products;
+    $('product-grid').innerHTML = shown.map((p) => {
       const img = safeImage(p.imageUrl);
       const checked = selected.has(p.asin);
       const lock = atCap && !checked;
@@ -123,20 +173,23 @@
         p.manual ? '<span class="badge muted">手动添加</span>' : '',
       ].join('');
       const rating = p.starRating != null
-        ? `${p.starRating.toFixed(1)} 分${p.exampleRating ? '（示例评分）' : ''}`
+        ? `${p.starRating.toFixed(1)} 分${(!liveMode && p.exampleRating) ? '（示例评分）' : ''}`
         : '暂无评分';
+      const amazon = `https://www.amazon.com/dp/${encodeURIComponent(p.asin)}`;
+      const hasTitle = p.title && p.title !== p.asin;
+      const picked = checked ? '<span class="badge pass">已选</span>' : '';
       return `<article class="card${p.fromLane ? ' from-lane' : ''}${checked ? ' selected' : ''}${lock ? ' disabled-pick' : ''}">
         <div class="card-top">
           <label class="pick"><input type="checkbox" data-asin="${esc(p.asin)}" ${checked ? 'checked' : ''} ${lock ? 'disabled' : ''}> 选择</label>
-          <span>${badges}</span>
+          <span>${picked}${badges}</span>
         </div>
-        <a class="thumb" href="https://www.amazon.com/dp/${encodeURIComponent(p.asin)}" target="_blank" rel="noopener" aria-label="查看 ${esc(p.asin)}">
-          ${img ? `<img src="${esc(img)}" alt="" width="160" height="160" loading="lazy">` : '<span>暂无图片</span>'}
+        <a class="thumb" href="${amazon}" target="_blank" rel="noopener" aria-label="在 Amazon 查看 ${esc(p.asin)}">
+          ${img ? `<img src="${esc(img)}" alt="" width="160" height="160" loading="lazy">` : `<span class="thumb-placeholder">暂无主图<br>${esc(p.asin)}</span>`}
         </a>
         <div class="price">${esc(money(p.price))}</div>
         <div class="facts">评价 ${esc(count(p.ratingCount))}<br>评分 ${esc(rating)}<br>上架 ${esc(p.firstAvailableDate || '暂无数据')}</div>
-        <a class="asin-link" href="https://www.amazon.com/dp/${encodeURIComponent(p.asin)}" target="_blank" rel="noopener">${esc(p.asin)} ↗</a>
-        <div class="title" title="${esc(p.title)}">${esc(p.title || '暂无标题')}</div>
+        <a class="asin-link" href="${amazon}" target="_blank" rel="noopener">${esc(p.asin)} ↗</a>
+        <div class="title" title="${esc(hasTitle ? p.title : p.asin)}">${hasTitle ? esc(p.title) : `<span class="missing-title">暂无标题</span> · <a class="asin-link" href="${amazon}" target="_blank" rel="noopener">${esc(p.asin)}</a>`}</div>
       </article>`;
     }).join('');
     const manuals = products.filter((p) => p.manual);
@@ -292,11 +345,11 @@
       const bits = [];
       if (p.mentionShare != null) bits.push(`提及率 ${p.mentionShare}%`);
       if (p.negativeShare != null) bits.push(`差评中约 ${p.negativeShare}% 提到此问题`);
-      return '依据（示例）：' + bits.join(' · ');
+      return (liveMode ? '依据：' : '依据（示例）：') + bits.join(' · ');
     }
-    if (p.source === 'ai') return '依据（示例）：' + (p.urgencyNote || 'AI 判断');
+    if (p.source === 'ai') return (liveMode ? '依据：' : '依据（示例）：') + (p.urgencyNote || 'AI 判断');
     if (p.source === 'mine') return '依据：你标注的急需度与改进难度';
-    return p.urgencyNote ? '依据（示例）：' + p.urgencyNote : '';
+    return p.urgencyNote ? ((liveMode ? '依据：' : '依据（示例）：') + p.urgencyNote) : '';
   }
   function allPlans() {
     const base = planSet % 2 === 0 ? DATA.plans : DATA.planAlternates;
@@ -415,7 +468,7 @@
         <p class="hint">保存后会按急需度、再按改进难度插入到列表对应位置。${liveMode ? '登录后会写入你的账号。' : '仅存于本浏览器 localStorage，不会上传。'}</p>
       </form>`;
     $('cancel-point').onclick = () => { $('point-form-slot').innerHTML = ''; };
-    $('point-form').onsubmit = (ev) => {
+    $('point-form').onsubmit = async (ev) => {
       ev.preventDefault();
       const item = {
         id: 'mine-' + Date.now(),
@@ -431,13 +484,25 @@
       };
       extraPoints.push(item);
       checkedPoints.add(item.id);
-      saveExtra(STORAGE_POINTS, extraPoints);
+      if (!liveMode) saveExtra(STORAGE_POINTS, extraPoints);
       if (liveMode && liveRunId && session && Live) {
-        Live.insertPoint(supabaseClient, {
-          run_id: liveRunId, user_id: session.user.id, source: 'mine', need_type: item.needType,
-          urgency: item.urgency, ease: item.ease, title: item.title, basis: item.basis || '',
-          quotes: item.quotes || [], is_user_added: true,
-        }).then((row) => { if (row && row.id) item.id = row.id; renderPoints(); renderPlans(); }).catch(() => {});
+        try {
+          const row = await Live.insertPoint(supabaseClient, {
+            run_id: liveRunId, user_id: session.user.id, source: 'mine', need_type: item.needType,
+            urgency: item.urgency, ease: item.ease, title: item.title, basis: item.basis || '',
+            quotes: item.quotes || [], is_user_added: true,
+          });
+          if (row && row.id) {
+            checkedPoints.delete(item.id);
+            item.id = row.id;
+            checkedPoints.add(item.id);
+          }
+        } catch (err) {
+          $('point-form-slot').innerHTML = '<p class="msg">已加入列表，但保存到账号失败：' + esc(err.message || err) + '</p>';
+          renderPoints();
+          renderPlans();
+          return;
+        }
       }
       $('point-form-slot').innerHTML = '<p class="msg ok">已保存，并按优先级插入列表。</p>';
       renderPoints();
@@ -478,7 +543,7 @@
         note: '我添加的方案（仅本机）',
       };
       extraPlans.push(item);
-      saveExtra(STORAGE_PLANS, extraPlans);
+      if (!liveMode) saveExtra(STORAGE_PLANS, extraPlans);
       if (liveMode && liveRunId && session && Live && Live.insertPlan) {
         Live.insertPlan(supabaseClient, {
           run_id: liveRunId, user_id: session.user.id, cost_tier: item.costTier, cost_order: item.costOrder,
@@ -531,6 +596,8 @@
       } else selected.delete(input.dataset.asin);
       renderGrid();
     });
+    const only = $('only-selected');
+    if (only) only.addEventListener('change', () => { onlySelected = only.checked; renderGrid(); });
     $('add-asin').onclick = addManual;
     $('manual-asin').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addManual(); } });
     $('send-voc').onclick = () => { submitVocFlow(); };
@@ -661,8 +728,8 @@
 
   function openReport() {
     const id = DATA.vocTask.reportTaskId;
-    if (!isDemo() && id) {
-      window.open('../voc/report/?task=' + encodeURIComponent(id), '_blank', 'noopener,noreferrer');
+    if (liveMode) {
+      if (id) window.open('../voc/report/?task=' + encodeURIComponent(id), '_blank', 'noopener,noreferrer');
       return;
     }
     $('report-dialog').showModal();
@@ -685,7 +752,7 @@
     return reuseByAsin;
   }
 
-  async function applyCatalogPayload(payload, laneHint) {
+  async function applyCatalogPayload(payload, opts = {}) {
     if (!payload) return;
     if (payload.keyword || payload.translation) {
       DATA.lane.keyword = payload.keyword || DATA.lane.keyword;
@@ -697,9 +764,11 @@
       products.splice(0, products.length, ...payload.products.map((p) => ({ ...p })));
     }
     renderLane();
-    selected.clear();
-    (payload.suggestedAsins || []).forEach((a) => selected.add(a));
-    if (!selected.size) autoTick();
+    if (!opts.preserveSelection) {
+      selected.clear();
+      (payload.suggestedAsins || []).forEach((a) => selected.add(a));
+      if (!selected.size) autoTick();
+    }
     renderGrid();
     products._hiddenBelow50 = payload.hiddenBelow50;
     products._topN = payload.topN || 48;
@@ -722,16 +791,17 @@
     }
   }
 
-  async function loadLiveCatalog(token) {
-    const keyword = params.get('kw') || params.get('keyword') || DATA.lane.keyword;
-    const market = params.get('market') || DATA.lane.market || 'US';
-    const lane = params.get('lane') || '';
+  async function loadLiveCatalog(token, opts = {}) {
+    const q = searchParams();
+    const keyword = q.get('kw') || q.get('keyword') || DATA.lane.keyword;
+    const market = q.get('market') || DATA.lane.market || 'US';
+    const lane = q.get('lane') || '';
     if (!Live || !token) return false;
     const path = Live.catalogPath({ keyword, market, lane });
     const payload = await Live.request(path, { token, timeout: 60000 });
     liveMode = true;
     if (payload.hiddenBelow50 != null) products._hiddenBelow50 = payload.hiddenBelow50;
-    await applyCatalogPayload(payload);
+    await applyCatalogPayload(payload, opts);
     try {
       await refreshReuse(products.map((p) => p.asin));
       renderGrid();
@@ -757,74 +827,116 @@
       const reused = all.filter((a) => reuseByAsin[a]);
       const keyword = DATA.lane.keyword;
       const userId = session.user.id;
+      const reusedIds = [...new Set(reused.map((a) => reuseByAsin[a] && (reuseByAsin[a].taskId || reuseByAsin[a].task_id)).filter(Boolean).map(String))];
       const run = await Live.saveRun(supabaseClient, {
         user_id: userId, keyword, market: DATA.lane.market || 'US',
-        lane_id: params.get('lane') || null, asins: all, status: 'voc',
+        lane_id: searchParams().get('lane') || null, asins: all, status: fresh.length ? 'voc' : 'aggregating',
+        voc_task_ids: reusedIds,
       });
       liveRunId = run.id;
+      DATA.vocTask = blankVocTask('产品升级·' + keyword);
+      DATA.vocTask.status = fresh.length ? '排队中' : '生成报告';
+      DATA.vocTask.stage = DATA.vocTask.status;
       let task = null;
       if (fresh.length) {
         task = await Live.submitVoc(supabaseClient, fresh, keyword);
         const taskId = task && (task.id || task);
-        if (taskId) await Live.updateRun(supabaseClient, liveRunId, { voc_task_ids: [String(taskId)] });
+        if (taskId) {
+          await Live.updateRun(supabaseClient, liveRunId, { voc_task_ids: reusedIds.concat([String(taskId)]) });
+          DATA.vocTask.reportTaskId = String(taskId);
+        }
       }
-      setVocNotice(fresh.length ? '已提交，正在同步进度。' : '所选商品均可复用历史报告，未新提交 VOC。');
+      setVocNotice(fresh.length ? '已提交，正在同步进度。' : '所选商品均可复用历史报告，未新提交 VOC。正在根据已有报告汇总…');
       setView('voc');
-      if (task) pollVocTask(task.id || task);
-      else if (!fresh.length) finishFromReuse(reused);
+      if (task) await pollVocTask(task.id || task);
+      else if (!fresh.length) await finishFromReuse(reused);
     } catch (err) {
       setVocNotice('提交失败：' + (err.message || err));
       $('send-voc').disabled = false;
     }
   }
 
+  function reusedTasksForAggregate(excludeIds) {
+    const skip = new Set((excludeIds || []).map(String));
+    const tasks = [];
+    for (const a of (demoSelectionForStages() || selectedProducts()).map((p) => p.asin)) {
+      const info = reuseByAsin[a];
+      if (info && info.report_path && info.taskId && !skip.has(String(info.taskId))) {
+        skip.add(String(info.taskId));
+        tasks.push({ id: info.taskId, report_path: info.report_path, status: '完成' });
+      }
+    }
+    return tasks;
+  }
+
   async function pollVocTask(taskId) {
-    const phases = { '排队中': 0, '抓评论': 1, '标注中': 2, '生成报告': 3, '完成': 4, '失败': 4 };
+    const interval = Number(window.__PU_POLL_MS) > 0 ? Number(window.__PU_POLL_MS) : 4000;
     for (let i = 0; i < 180; i++) {
       try {
         const task = await Live.fetchTask(supabaseClient, taskId);
         if (task) {
           DATA.vocTask.status = task.status === '失败' ? '失败' : (task.execution_phase || task.status || '排队中');
+          DATA.vocTask.stage = DATA.vocTask.status;
           if (task.collected_count != null) DATA.vocTask.collected = task.collected_count;
           if (task.annotated_count != null) DATA.vocTask.annotated = task.annotated_count;
-          if (task.failure_reason) {
+          if (Array.isArray(task.failed_asins) && task.failed_asins.length) {
+            DATA.vocTask.failed = task.failed_asins;
+          } else if (task.failure_reason) {
             DATA.vocTask.failed = [{ asin: (selectedProducts()[0] || {}).asin || '', reason: task.failure_reason }];
           }
           if (task.report_path) DATA.vocTask.reportPath = task.report_path;
           if (task.id) DATA.vocTask.reportTaskId = task.id;
           if (currentView() === 'voc') renderVoc(DATA.vocTask.status === '完成' || DATA.vocTask.status === '失败');
           if (task.status === '完成' && task.report_path) {
-            await aggregateFromReports([task]);
+            await aggregateFromReports([task].concat(reusedTasksForAggregate([task.id, taskId])));
             return;
           }
           if (task.status === '失败') return;
         }
       } catch (_) {}
-      await new Promise((r) => setTimeout(r, 4000));
+      await new Promise((r) => setTimeout(r, interval));
     }
   }
 
   async function finishFromReuse(asins) {
+    DATA.vocTask.status = '生成报告';
+    DATA.vocTask.stage = '生成报告';
+    if (currentView() === 'voc') renderVoc(false);
     const tasks = [];
     const seen = new Set();
     for (const a of asins) {
       const info = reuseByAsin[a];
-      if (info && !seen.has(info.taskId)) { seen.add(info.taskId); tasks.push({ id: info.taskId, report_path: info.report_path, status: '完成' }); }
+      if (info && !seen.has(info.taskId)) {
+        seen.add(info.taskId);
+        tasks.push({ id: info.taskId, report_path: info.report_path, status: '完成' });
+      }
+    }
+    if (!tasks.length) {
+      setVocNotice('没有找到可复用的报告路径，无法汇总。');
+      if (liveRunId) try { await Live.updateRun(supabaseClient, liveRunId, { status: 'failed' }); } catch (_) {}
+      return;
+    }
+    if (liveRunId) {
+      try { await Live.updateRun(supabaseClient, liveRunId, { status: 'aggregating', voc_task_ids: tasks.map((x) => String(x.id)) }); } catch (_) {}
     }
     await aggregateFromReports(tasks);
   }
 
   async function aggregateFromReports(tasks) {
+    setVocNotice(( $('voc-live-status') && $('voc-live-status').textContent) || '正在根据报告摘要汇总改进点…');
+    DATA.vocTask.status = '生成报告';
+    DATA.vocTask.stage = '生成报告';
+    if (currentView() === 'voc') renderVoc(false);
     const bucket = window.APP_CONFIG && window.APP_CONFIG.reportBucket;
     const summaries = [];
     for (const task of tasks) {
-      if (!task.report_path || !bucket) continue;
+      const path = task.report_path || task.reportPath;
+      if (!path || !bucket) continue;
       try {
-        const html = await Live.downloadReport(supabaseClient, bucket, task.report_path);
+        const html = await Live.downloadReport(supabaseClient, bucket, path);
         summaries.push(Live.extractSummaries(html));
       } catch (err) {
-        const n = $('voc-notice');
-        if (n) n.textContent = '读取报告摘要失败：' + err.message;
+        setVocNotice('读取报告摘要失败：' + err.message);
       }
     }
     const merged = { unmetNeeds: [], groups: [], productActions: [] };
@@ -834,7 +946,9 @@
       merged.productActions.push(...(s.productActions || []));
     }
     const token = session && session.access_token;
-    const body = await Live.request('/api/product-upgrade/aggregate', {
+    let body;
+    try {
+    body = await Live.request('/api/product-upgrade/aggregate', {
       method: 'POST', token, body: {
         keyword: DATA.lane.keyword,
         asins: [...selected],
@@ -847,37 +961,173 @@
       body.points.forEach((p) => checkedPoints.add(p.id));
     }
     if (body.plans) DATA.plans = body.plans;
-    if (body.failedAsins) DATA.vocTask.failed = body.failedAsins;
+    if (Array.isArray(body.failedAsins) && body.failedAsins.length) DATA.vocTask.failed = body.failedAsins;
     if (liveRunId && session) {
       try {
         await Live.updateRun(supabaseClient, liveRunId, { status: 'done', failed_asins: body.failedAsins || [] });
         await Live.replacePoints(supabaseClient, liveRunId, session.user.id, DATA.points);
         await Live.replacePlans(supabaseClient, liveRunId, session.user.id, DATA.plans);
       } catch (err) {
-        const n = $('voc-notice');
-        if (n) n.textContent = (n.textContent || '') + ' 结果已出，但保存到账号失败：' + (err.message || err);
+        setVocNotice((($('voc-live-status') && $('voc-live-status').textContent) || '') + ' 结果已出，但保存到账号失败：' + (err.message || err));
       }
     }
+    if (tasks[0] && (tasks[0].id || tasks[0].taskId)) DATA.vocTask.reportTaskId = String(tasks[0].id || tasks[0].taskId);
+    DATA.vocTask.status = '完成';
+    DATA.vocTask.stage = '完成';
     setView('results');
+    } catch (err) {
+      setVocNotice('汇总失败：' + (err.message || err));
+      if (liveRunId) try { await Live.updateRun(supabaseClient, liveRunId, { status: 'failed' }); } catch (_) {}
+    }
+  }
+
+  function applyLivePageCopy() {
+    const set = (id, text) => { const el = $(id); if (el) el.textContent = text; };
+    set('cost-detail', '送 VOC 后将按每 ASIN 最多 100 条评论采集。可复用历史报告的商品不产生新费用。');
+    set('voc-intro', '一个任务打包本次勾选的商品。失败或评论库未收录的会跳过并标明。');
+    set('results-intro', '改进点和方案根据本次报告摘要生成。');
+    set('points-sort-note', '排序规则：越急需改进的越靠前；急需度相同时，越容易改进的越靠前。VOC 的急需度依据提及率与差评占比，AI 点依据模型判断。「新增功能」表示现有产品不具备的能力。');
+    set('plans-intro', '按实现成本从低到高排列。可按当前勾选的改进点重新生成方案。');
+    set('footer-note', '从赛道未满足需求到产品方案');
+    const ov = $('open-report-voc'); if (ov) ov.textContent = '打开报告';
+    const od = $('open-report-done'); if (od) od.textContent = '打开报告';
+  }
+
+  function markLiveReady() {
+    document.documentElement.dataset.preview = 'live';
+    document.body.classList.add('live-ready');
+    const loading = $('live-loading');
+    if (loading) loading.hidden = true;
+  }
+
+  function applyDbRecords(packed) {
+    const points = (packed.points || []).map((row) => Live.mapPoint ? Live.mapPoint(row) : row).filter(Boolean);
+    const plans = (packed.plans || []).map((row) => Live.mapPlan ? Live.mapPlan(row) : row).filter(Boolean);
+    DATA.points = points.filter((p) => !p.is_user_added);
+    extraPoints = points.filter((p) => p.is_user_added || p.source === 'mine');
+    DATA.plans = plans.filter((p) => !p.is_user_added);
+    extraPlans = plans.filter((p) => p.is_user_added);
+    checkedPoints.clear();
+    points.forEach((p) => checkedPoints.add(p.id));
+  }
+
+  async function restoreRun(runId) {
+    const loading = $('live-loading');
+    if (loading) loading.textContent = '正在恢复上次运行…';
+    const packed = await Live.loadRun(supabaseClient, runId);
+    if (!packed || !packed.run) {
+      markLiveReady();
+      renderAll('pick');
+      setVocNotice('找不到这次运行，已回到选品。');
+      return;
+    }
+    const run = packed.run;
+    liveRunId = run.id;
+    if (run.keyword) DATA.lane.keyword = run.keyword;
+    if (run.market) DATA.lane.market = run.market;
+    selected.clear();
+    const asins = run.asins || [];
+    for (const a of asins) {
+      if (!products.some((p) => p.asin === a)) {
+        products.unshift({
+          asin: a, title: a, price: null, imageUrl: '', ratingCount: null, starRating: null,
+          firstAvailableDate: null, fromLane: false, reused: false, manual: true,
+        });
+      }
+      selected.add(a);
+    }
+    try { await refreshReuse(asins); } catch (_) {}
+    DATA.vocTask = blankVocTask('产品升级·' + (run.keyword || DATA.lane.keyword || ''));
+    DATA.vocTask.failed = run.failed_asins || [];
+    const ids = (run.voc_task_ids || []).map(String);
+    if (ids.length) DATA.vocTask.reportTaskId = ids[ids.length - 1];
+    const tasks = [];
+    for (const id of ids) {
+      try {
+        const task = await Live.fetchTask(supabaseClient, id);
+        if (task) {
+          tasks.push(task);
+          if (task.report_path) DATA.vocTask.reportPath = task.report_path;
+          if (task.id) DATA.vocTask.reportTaskId = task.id;
+          if (Array.isArray(task.failed_asins) && task.failed_asins.length) DATA.vocTask.failed = task.failed_asins;
+        }
+      } catch (_) {}
+    }
+    demoSelectionForStages.cache = selectedProducts();
+    const next = new URL(location.href);
+    next.searchParams.set('live', '1');
+    next.searchParams.set('run', liveRunId);
+    next.searchParams.delete('demo');
+
+    if (run.status === 'done') {
+      applyDbRecords(packed);
+      DATA.vocTask.status = '完成';
+      DATA.vocTask.stage = '完成';
+      next.searchParams.set('view', 'results');
+      history.replaceState({ view: 'results' }, '', next);
+      markLiveReady();
+      renderAll('results');
+      return;
+    }
+
+    if (run.status === 'aggregating' || (run.status === 'voc' && !ids.length)) {
+      DATA.vocTask.status = '生成报告';
+      DATA.vocTask.stage = '生成报告';
+      next.searchParams.set('view', 'voc');
+      history.replaceState({ view: 'voc' }, '', next);
+      markLiveReady();
+      renderAll('voc');
+      setVocNotice('正在根据已有报告汇总…');
+      const ready = tasks.filter((t) => t.report_path || t.reportPath);
+      if (ready.length) await aggregateFromReports(ready);
+      else await finishFromReuse(asins);
+      return;
+    }
+
+    if (run.status === 'voc') {
+      DATA.vocTask.status = '排队中';
+      DATA.vocTask.stage = '排队中';
+      next.searchParams.set('view', 'voc');
+      history.replaceState({ view: 'voc' }, '', next);
+      markLiveReady();
+      renderAll('voc');
+      const latest = ids[ids.length - 1];
+      if (latest) await pollVocTask(latest);
+      return;
+    }
+
+    next.searchParams.set('view', 'pick');
+    history.replaceState({ view: 'pick' }, '', next);
+    markLiveReady();
+    renderAll('pick');
   }
 
   async function boot() {
-    renderLane();
-    autoTick();
     bind();
     if (isDemo()) {
-      if (!params.get('view')) {
+      document.documentElement.dataset.preview = 'demo';
+      hydrateDemo();
+      checkedPoints.clear();
+      DATA.points.forEach((p) => checkedPoints.add(p.id));
+      renderLane();
+      autoTick();
+      if (!searchParams().get('view')) {
         const next = new URL(location.href);
-        if (!next.searchParams.get('view')) next.searchParams.set('view', currentView());
+        next.searchParams.set('view', currentView());
         history.replaceState({ view: currentView() }, '', next);
       }
       renderAll(currentView());
-      // 本机也可在已登录时拉真实目录（不跳过后面的会话检查以外的路径）
       return;
     }
+    document.documentElement.dataset.preview = 'live';
+    applyLivePageCopy();
+    extraPoints = [];
+    extraPlans = [];
+    checkedPoints.clear();
+    const loading = $('live-loading');
+    if (loading) { loading.hidden = false; loading.textContent = '正在载入真实目录…'; }
     if (!window.supabase || !window.APP_CONFIG) {
-      document.querySelector('.shell').insertAdjacentHTML('afterbegin', '<p class="msg">无法读取登录配置，请从总站进入或使用 ?demo=1 预览。</p>');
-      renderAll('pick');
+      if (loading) loading.textContent = '无法读取登录配置，请从总站进入。';
       return;
     }
     const client = window.supabase.createClient(window.APP_CONFIG.supabaseUrl, window.APP_CONFIG.supabaseAnonKey);
@@ -891,10 +1141,24 @@
     }
     supabaseClient = client;
     session = data.session;
-    renderAll(currentView());
-    try { await loadLiveCatalog(session.access_token); } catch (err) {
+    liveMode = true;
+    const runId = searchParams().get('run');
+    try {
+      await loadLiveCatalog(session.access_token, { preserveSelection: !!runId });
+      if (runId) {
+        await restoreRun(runId);
+      } else {
+        const view = searchParams().get('view');
+        if (view === 'voc' || view === 'results') setView('pick', true);
+        else renderAll('pick');
+        markLiveReady();
+      }
+    } catch (err) {
+      if (loading) loading.textContent = '载入失败：' + (err.message || err);
       const host = document.querySelector('.shell');
       if (host) host.insertAdjacentHTML('afterbegin', '<p class="msg">载入商品目录失败：' + esc(err.message) + '</p>');
+      markLiveReady();
+      renderAll('pick');
     }
   }
 
