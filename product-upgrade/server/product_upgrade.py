@@ -12,6 +12,7 @@ from typing import Any, Callable
 BEIJING = timezone(timedelta(hours=8))
 MAX_SELECT = 7
 MIN_REVIEWS = 50
+TOP_N = 48
 SIF_TOOL = 'market_get_keyword_competition'
 RAW_KEYS = ('rawReviews', 'raw_reviews', 'reviews', 'reviewTexts', 'review_texts')
 
@@ -98,6 +99,8 @@ def map_competitor(row: dict) -> dict | None:
     except (TypeError, ValueError):
         reviews = None
     rating = row.get('star_rating', row.get('starRating'))
+    if rating is None:
+        rating = row.get('rating')
     try:
         rating = float(rating) if rating is not None else None
     except (TypeError, ValueError):
@@ -146,12 +149,26 @@ def merge_products(lane_products: list[dict], catalog_products: list[dict]) -> l
     return list(merged.values())
 
 
+def _known_rating(p: dict) -> bool:
+    v = p.get('starRating')
+    if v is None:
+        return False
+    try:
+        float(v)
+        return True
+    except (TypeError, ValueError):
+        return False
+
+
 def auto_tick(products: list[dict], max_n: int = MAX_SELECT) -> list[str]:
-    ranked = sorted(
-        [p for p in products if p.get('ratingCount') is not None],
-        key=lambda p: (-int(p['ratingCount']), float(p['starRating']) if p.get('starRating') is not None else 99),
-    )
-    return [p['asin'] for p in ranked[:max_n]]
+    known, unknown = [], []
+    for p in products or []:
+        if p.get('ratingCount') is None:
+            continue
+        (known if _known_rating(p) else unknown).append(p)
+    known.sort(key=lambda p: (float(p['starRating']), -int(p['ratingCount'])))
+    unknown.sort(key=lambda p: -int(p['ratingCount']))
+    return [p['asin'] for p in (known + unknown)[:max_n]]
 
 
 def fetch_competition(sif, keyword: str, market: str) -> dict:
@@ -171,6 +188,10 @@ def enrich_from_cache(products: list[dict], asin_lookup, market: str) -> list[di
         if not isinstance(extra, dict):
             extra = {}
         row = dict(p)
+        if not extra.get('imageUrl') and extra.get('img'):
+            extra = {**extra, 'imageUrl': extra.get('img')}
+        if extra.get('starRating') is None and extra.get('rating') is not None:
+            extra = {**extra, 'starRating': extra.get('rating')}
         for key in ('title', 'imageUrl', 'starRating', 'price', 'firstAvailableDate', 'ratingCount'):
             if not row.get(key) and extra.get(key) is not None:
                 row[key] = extra[key]
@@ -178,13 +199,61 @@ def enrich_from_cache(products: list[dict], asin_lookup, market: str) -> list[di
     return out
 
 
+def take_top_ranked(raw: dict, n: int = TOP_N) -> list[dict]:
+    """Keep SIF search-rank order, unique ASINs, then slice to n. Works on a cached 100-row payload."""
+    rows = raw.get('top_competitors') or []
+    mapped: list[dict] = []
+    for i, row in enumerate(rows):
+        item = map_competitor(row) if isinstance(row, dict) else None
+        if not item:
+            continue
+        rank = row.get('rank', row.get('searchRank'))
+        try:
+            rank = int(rank) if rank is not None else i + 1
+        except (TypeError, ValueError):
+            rank = i + 1
+        item['searchRank'] = rank
+        mapped.append(item)
+    mapped.sort(key=lambda p: (p.get('searchRank') or 10**9, p['asin']))
+    unique: list[dict] = []
+    seen: set[str] = set()
+    for item in mapped:
+        if item['asin'] in seen:
+            continue
+        seen.add(item['asin'])
+        unique.append(item)
+        if len(unique) >= n:
+            break
+    return unique
+
+
+def _lane_asins(lane: dict | None) -> list[dict]:
+    out = []
+    for p in (lane or {}).get('products') or []:
+        if not isinstance(p, dict):
+            continue
+        asin = _asin(p.get('asin'))
+        if asin:
+            out.append({**p, 'asin': asin})
+    return out
+
+
 def build_catalog(keyword: str, market: str, lane: dict | None, raw: dict, asin_lookup=None) -> dict:
-    catalog_rows = [map_competitor(r) for r in (raw.get('top_competitors') or [])]
-    catalog_rows = [r for r in catalog_rows if r]
+    catalog_rows = take_top_ranked(raw, TOP_N)
     if asin_lookup:
         catalog_rows = enrich_from_cache(catalog_rows, asin_lookup, market)
-    lane_products = (lane or {}).get('products') or []
-    merged = merge_products(lane_products, catalog_rows)
+    top_asins = {p['asin'] for p in catalog_rows}
+    lane_in, lane_out = [], []
+    for p in _lane_asins(lane):
+        if p['asin'] in top_asins:
+            lane_in.append(p)
+        else:
+            lane_out.append(p['asin'])
+    # Mark lane products that fall inside top N; never append ones outside.
+    merged = merge_products(lane_in, catalog_rows)
+    # restore rank order (merge_products uses dict insertion)
+    order = {p['asin']: i for i, p in enumerate(catalog_rows)}
+    merged.sort(key=lambda p: order.get(p['asin'], 10**9))
     vis = visible(merged)
     ctx = raw.get('query_context') or {}
     return {
@@ -196,6 +265,9 @@ def build_catalog(keyword: str, market: str, lane: dict | None, raw: dict, asin_
         'products': vis,
         'suggestedAsins': auto_tick(vis),
         'hiddenBelow50': hidden_count(merged),
+        'topN': TOP_N,
+        'topNFetched': len(catalog_rows),
+        'laneOutsideTop48': lane_out,
         'reviewsPerAsin': 100,
         'costPerNewAsin': [0.543, 0.586],
     }
@@ -238,7 +310,7 @@ def handle_asin(headers: dict, query: dict, deps: Deps) -> tuple[int, dict]:
         return 200, {'product': product, 'placeholder': False}
     return 200, {
         'product': {
-            'asin': asin, 'title': asin, 'ratingCount': 50, 'starRating': None,
+            'asin': asin, 'title': asin, 'ratingCount': None, 'starRating': None,
             'imageUrl': '', 'firstAvailableDate': None, 'price': None,
             'fromLane': False, 'reused': False, 'manual': True,
         },

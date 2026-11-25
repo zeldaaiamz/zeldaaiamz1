@@ -10,6 +10,8 @@ const {
   sortPoints,
   filterPoints,
   estimateCost,
+  catalogSummary,
+  listedProducts,
 } = require('../selection.js');
 
 function p(asin, reviews, rating, extra) {
@@ -47,14 +49,15 @@ function p(asin, reviews, rating, extra) {
   ];
   const picked = autoTick(vis, 7);
   assert.strictEqual(picked.length, 7);
-  assert.deepStrictEqual(picked, ['HIGHREV', 'MIDLO', 'MIDHI', 'A', 'B', 'C', 'D']);
+  // known rating ascending, then reviews desc; unknown ratings would be last
+  assert.deepStrictEqual(picked, ['E', 'D', 'LOWREV', 'MIDLO', 'A', 'B', 'C']);
   console.log('A4 auto-tick order ok');
 }
 
 // A5 fewer than 7
 {
   const vis = [p('X', 80, 4), p('Y', 60, 3)];
-  assert.deepStrictEqual(autoTick(vis, 7), ['X', 'Y']);
+  assert.deepStrictEqual(autoTick(vis, 7), ['Y', 'X']);
   console.log('A5 short list ok');
 }
 
@@ -143,6 +146,61 @@ function p(asin, reviews, rating, extra) {
   assert.strictEqual(e.reviews, 200);
   assert.ok(Math.abs(e.low - 1.086) < 1e-9);
   console.log('cost estimate ok');
+}
+
+// A4b unknown rating last, even with huge review counts
+{
+  const vis = [
+    p('NORATE1', 5000, null),
+    p('NORATE2', 8000, undefined),
+    p('LOW', 217, 3.6),
+    p('LOW2', 217, 3.6),
+    p('MID', 80, 4.2),
+    p('HIGH', 9000, 4.9),
+  ];
+  const picked = autoTick(vis, 7);
+  assert.deepStrictEqual(picked.slice(0, 4), ['LOW', 'LOW2', 'MID', 'HIGH']);
+  assert.deepStrictEqual(picked.slice(4), ['NORATE2', 'NORATE1']);
+  assert.deepStrictEqual(autoTick(vis, 4), ['LOW', 'LOW2', 'MID', 'HIGH']);
+  console.log('A4b unknown rating last ok');
+}
+
+// manual items bypass ≥50, not counted in visible catalog
+{
+  const catalog = [p('B000000002', 80, 4), p('B000000003', 20, 3)];
+  const selected = new Set();
+  const r = addManual(catalog, selected, 'B0H1C51SR2', 7);
+  assert.strictEqual(r.ok, true);
+  const added = catalog.find((x) => x.asin === 'B0H1C51SR2');
+  added.ratingCount = 27;
+  added.starRating = 4.0;
+  assert.strictEqual(visibleProducts(catalog).length, 1);
+  assert.ok(!visibleProducts(catalog).some((x) => x.asin === 'B0H1C51SR2'));
+  const listed = listedProducts(catalog);
+  assert.ok(listed.some((x) => x.asin === 'B0H1C51SR2' && x.manual));
+  assert.strictEqual(listed.length, 2);
+  const text = catalogSummary({ visibleCount: 1, hiddenBelow50: 1, topN: 48, topNFetched: 48, laneOutside: [], manualCount: 1 });
+  assert.match(text, /前 48 个中评论≥50 的 1 个，隐藏 1 个/);
+  assert.match(text, /另有 1 个手动添加/);
+  assert.ok(!/评论≥50 的 2/.test(text));
+  console.log('manual count separate ok');
+}
+
+{
+  const text = catalogSummary({ visibleCount: 37, hiddenBelow50: 11, topN: 48, topNFetched: 48, laneOutside: ['B0OUT00001'], manualCount: 0 });
+  assert.match(text, /前 48 个中评论≥50 的 37 个，隐藏 11 个/);
+  assert.match(text, /赛道前10有 1 个不在这 48 名内，未展示/);
+  console.log('catalog summary ok');
+}
+
+// reused cost is zero
+{
+  const e = estimateCost({ selected: ['B0H1C51SR2'], reused: ['B0H1C51SR2'], reviewsPerAsin: 100, costPerNewAsin: [0.543, 0.586] });
+  assert.strictEqual(e.fresh, 0);
+  assert.strictEqual(e.reused, 1);
+  assert.strictEqual(e.low, 0);
+  assert.strictEqual(e.high, 0);
+  console.log('reused cost zero ok');
 }
 
 console.log('selection.test.js all passed');

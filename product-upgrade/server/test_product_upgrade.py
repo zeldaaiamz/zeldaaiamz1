@@ -124,9 +124,11 @@ class HandlerTests(unittest.TestCase):
         self.assertNotIn('B0LOW00400', asins)
         self.assertIn('B0HIGH0001', asins)
         self.assertEqual(body['hiddenBelow50'], 1)
-        self.assertEqual(body['suggestedAsins'][0], 'B0HIGH0001')
-        self.assertEqual(body['suggestedAsins'][1], 'B0MIDLO002')  # same reviews, lower rating first
+        self.assertEqual(body['suggestedAsins'][0], 'B0MIDLO002')  # known lowest rating first
+        self.assertNotEqual(body['suggestedAsins'][0], 'B0HIGH0001')
         self.assertLessEqual(len(body['suggestedAsins']), 7)
+        self.assertIn('topN', body)
+        self.assertEqual(body['topN'], 48)
 
     def test_b3_cache_hit_second_call(self):
         self.handle({'id': 'u1'})
@@ -160,7 +162,8 @@ class HandlerTests(unittest.TestCase):
         status, body = pu.handle_catalog({}, {'keyword': ['stain glass'], 'market': ['US'], 'lane': ['lane-1']}, deps)
         self.assertEqual(status, 200)
         by = {p['asin']: p for p in body['products']}
-        self.assertTrue(by['B0LANE0001']['fromLane'])
+        self.assertNotIn('B0LANE0001', by)
+        self.assertIn('B0LANE0001', body['laneOutsideTop48'])
         self.assertTrue(by['B0HIGH0001']['fromLane'])
         self.assertFalse(by['B0MIDLO002']['fromLane'])
 
@@ -183,6 +186,69 @@ class HandlerTests(unittest.TestCase):
         self.assertEqual(body['product']['title'], 'Cached')
         self.assertFalse(body['placeholder'])
         self.assertEqual(self.sif.calls, [])
+
+
+    def test_map_competitor_reads_rating_alias(self):
+        row = pu.map_competitor({'asin': 'B0H2G93P3K', 'rating': 3.6, 'review_count': 217, 'price': 16.99, 'rank': 7})
+        self.assertEqual(row['starRating'], 3.6)
+        self.assertEqual(row['ratingCount'], 217)
+
+    def test_auto_tick_unknown_rating_last(self):
+        products = [
+            {'asin': 'B0NORATE01', 'ratingCount': 8000, 'starRating': None},
+            {'asin': 'B0LOW00001', 'ratingCount': 217, 'starRating': 3.6},
+            {'asin': 'B0LOW00002', 'ratingCount': 217, 'starRating': 3.6},
+            {'asin': 'B0HIGH0001', 'ratingCount': 9000, 'starRating': 4.9},
+        ]
+        self.assertEqual(pu.auto_tick(products, 3), ['B0LOW00001', 'B0LOW00002', 'B0HIGH0001'])
+        self.assertEqual(pu.auto_tick(products, 4)[3], 'B0NORATE01')
+
+    def test_top48_then_hide_below_50_from_cached_100(self):
+        comps = []
+        for i in range(1, 101):
+            asin = f'B0R{i:07d}'
+            # ranks 1-48: mix of reviews; 49-100: huge reviews so they would have shown under the old rule
+            if i <= 48:
+                reviews = 20 if i % 5 == 0 else 80 + i
+                rating = 3.5 + (i % 10) / 10
+            else:
+                reviews = 5000 + i
+                rating = 4.8
+            comps.append({'asin': asin, 'review_count': reviews, 'rating': rating, 'rank': i, 'price': 10})
+        # put a lane product only in rank 60, and one in rank 3
+        lane = {
+            'id': 'lane-x', 'keyword': 'stain glass', 'market': 'US',
+            'products': [
+                {'asin': 'B0R0000060', 'ratingCount': 9000, 'starRating': 4.8, 'title': 'outside'},
+                {'asin': 'B0R0000003', 'ratingCount': 83, 'starRating': 3.8, 'title': 'inside'},
+            ],
+        }
+        self.sif.payload = {'translateKeyword': '译', 'query_context': {'weeklySearchVolume': 1}, 'top_competitors': comps}
+        # first call caches the 100-row payload
+        deps = pu.Deps(auth=lambda _h: {'id': 'u1'}, sif=self.sif, store=self.store, now=lambda: self.day,
+                       lanes_by_id=lambda i: lane if i == 'lane-x' else None, asin_lookup=lambda *_a, **_k: {})
+        status, body = pu.handle_catalog({}, {'keyword': ['stain glass puzzle suncatcher'], 'market': ['US'], 'lane': ['lane-x']}, deps)
+        self.assertEqual(status, 200)
+        self.assertEqual(len(self.sif.calls), 1)
+        asins = [p['asin'] for p in body['products']]
+        self.assertNotIn('B0R0000060', asins)  # outside top 48, even with many reviews
+        self.assertNotIn('B0R0000049', asins)
+        self.assertIn('B0R0000003', asins)
+        self.assertTrue(next(p['fromLane'] for p in body['products'] if p['asin'] == 'B0R0000003'))
+        self.assertEqual(body['laneOutsideTop48'], ['B0R0000060'])
+        self.assertEqual(body['topNFetched'], 48)
+        hidden = body['hiddenBelow50']
+        self.assertEqual(len(body['products']) + hidden, 48)
+        self.assertLess(len(body['products']), 48)
+        # cache hit must slice the stored 100 without a new SIF call
+        self.sif.calls.clear()
+        status, body2 = pu.handle_catalog({}, {'keyword': ['stain glass puzzle suncatcher'], 'market': ['US'], 'lane': ['lane-x']}, deps)
+        self.assertEqual(status, 200)
+        self.assertTrue(body2['cacheHit'])
+        self.assertEqual(self.sif.calls, [])
+        self.assertEqual([p['asin'] for p in body2['products']], asins)
+        self.assertEqual(body2['laneOutsideTop48'], ['B0R0000060'])
+
 
 
 class AggregateTests(unittest.TestCase):

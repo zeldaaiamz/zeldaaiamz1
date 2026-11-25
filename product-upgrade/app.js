@@ -69,7 +69,7 @@
   function autoTick() {
     selected.clear();
     const vis = Sel ? Sel.visibleProducts(products) : products.filter((p) => p.ratingCount != null && p.ratingCount >= 50);
-    const ticks = Sel ? Sel.autoTick(vis, MAX) : vis.slice().sort((a, b) => (b.ratingCount - a.ratingCount) || ((a.starRating ?? 99) - (b.starRating ?? 99))).slice(0, MAX).map((p) => p.asin);
+    const ticks = Sel ? Sel.autoTick(vis, MAX) : vis.slice().filter((p) => p.starRating != null).sort((a, b) => (a.starRating - b.starRating) || (b.ratingCount - a.ratingCount)).concat(vis.filter((p) => p.starRating == null)).slice(0, MAX).map((p) => p.asin);
     ticks.forEach((a) => selected.add(a));
   }
 
@@ -105,7 +105,7 @@
     const cost = e.fresh
       ? `预计新采 ${e.reviews} 条，约 ¥${e.low.toFixed(1)}–${e.high.toFixed(1)}`
       : '所选商品均可复用历史报告，预计不新扣采集费用';
-    const reuse = e.reused ? `，另有 ${e.reused} 个可复用` : '';
+    const reuse = e.fresh && e.reused ? `，另有 ${e.reused} 个可复用` : (e.reused && !e.fresh ? '' : '');
     const ref = e.n === 7 && e.fresh !== 7 ? '。若 7 个全部新采，约 ¥3.8–4.1、共 700 条' : (e.n === 7 && e.fresh === 7 ? '（7 个全部新采）' : '');
     $('cost-detail').textContent = cost + reuse + ref;
     $('send-voc').disabled = false;
@@ -119,7 +119,7 @@
       const lock = atCap && !checked;
       const badges = [
         p.fromLane ? '<span class="badge pass">赛道前10</span>' : '',
-        p.reused ? '<span class="badge warn">复用</span>' : '',
+        p.reused ? `<span class="badge warn">${p.reuseNote ? esc(p.reuseNote) : '复用'}</span>` : '',
         p.manual ? '<span class="badge muted">手动添加</span>' : '',
       ].join('');
       const rating = p.starRating != null
@@ -139,15 +139,35 @@
         <div class="title" title="${esc(p.title)}">${esc(p.title || '暂无标题')}</div>
       </article>`;
     }).join('');
-    const shown = products.length;
-    if (liveMode) {
-      const hidden = products._hiddenBelow50 != null ? products._hiddenBelow50 : DATA.hiddenBelow50;
+    const manuals = products.filter((p) => p.manual);
+    const catalogShown = products.filter((p) => !p.manual);
+    const hidden = products._hiddenBelow50 != null ? products._hiddenBelow50 : DATA.hiddenBelow50;
+    const topN = products._topN || DATA.topN || 48;
+    const topNFetched = products._topNFetched != null ? products._topNFetched : (DATA.topNFetched || topN);
+    const laneOut = products._laneOutsideTop48 || DATA.laneOutsideTop48 || [];
+    if (Sel && Sel.catalogSummary && (liveMode || manuals.length)) {
+      const text = Sel.catalogSummary({
+        visibleCount: catalogShown.length,
+        hiddenBelow50: hidden,
+        topN,
+        topNFetched,
+        laneOutside: laneOut,
+        manualCount: manuals.length,
+      });
+      $('picker-summary').textContent = text + (liveMode
+        ? `默认勾选评分已知且偏低的最多 ${MAX} 个（无评分的排在后面）。`
+        : `默认勾选评分已知且偏低的最多 ${MAX} 个。最多勾选 ${MAX} 个。`);
+    } else if (liveMode) {
       $('picker-summary').textContent =
-        `已载入评论 ≥50 的 ${shown} 个商品` + (hidden ? `，另外隐藏了 ${hidden} 个评论不足 50 的商品。` : '。') +
-        `默认勾选评论多且评分偏低的最多 ${MAX} 个。`;
+        `前 ${topNFetched} 个中评论≥50 的 ${catalogShown.length} 个，隐藏 ${hidden || 0} 个。` +
+        (laneOut.length ? `赛道前10有 ${laneOut.length} 个不在这 ${topNFetched} 名内，未展示。` : '') +
+        (manuals.length ? `另有 ${manuals.length} 个手动添加。` : '') +
+        `默认勾选评分已知且偏低的最多 ${MAX} 个（无评分的排在后面）。`;
     } else {
       $('picker-summary').textContent =
-        `示例名单展示评论 ≥50 的 ${shown} 个商品（本词可见相关商品不足 48 个，未编造凑数）。另有 ${DATA.hiddenBelow50} 个评论不足 50 的已隐藏。默认勾选 7 个：先看评论数、同样多时优先评分偏低。最多勾选 ${MAX} 个。`;
+        `示例名单展示评论 ≥50 的 ${catalogShown.length} 个商品（本词可见相关商品不足 48 个，未编造凑数）。另有 ${hidden} 个评论不足 50 的已隐藏。` +
+        (manuals.length ? `另有 ${manuals.length} 个手动添加。` : '') +
+        `默认勾选 7 个：评分已知且偏低的优先，无评分的排在后面。最多勾选 ${MAX} 个。`;
     }
     renderCost();
   }
@@ -561,35 +581,43 @@
       try {
         const data = await Live.request('/api/product-upgrade/asin?asin=' + encodeURIComponent(raw), { token: session.access_token });
         const src = data.product || {};
-        pushManualProduct({
+        const row = {
           asin: raw,
           title: src.title || raw,
           price: src.price ?? null,
           imageUrl: src.imageUrl || src.img || '',
-          ratingCount: src.ratingCount != null ? src.ratingCount : 50,
-          starRating: src.starRating ?? null,
+          ratingCount: src.ratingCount != null ? src.ratingCount : null,
+          starRating: src.starRating ?? src.rating ?? null,
           firstAvailableDate: src.firstAvailableDate || null,
           fromLane: false,
           reused: false,
           manual: true,
-        }, data.placeholder ? '已加入名单。缓存里没有资料，先用占位，未消耗 SIF 点数。' : '已加入名单，并用本地缓存补全资料（未消耗 SIF 点数）。');
+        };
+        try { await refreshReuse([raw]); if (reuseByAsin[raw]) applyReuseInfo(row, reuseByAsin[raw]); } catch (_) {}
+        const reuseMsg = row.reused ? (row.reuseNote === '复用' ? '可复用已有 VOC 报告，不新扣采集费用。' : row.reuseNote + '，不新扣采集费用。') : '';
+        pushManualProduct(row, (data.placeholder ? '已加入名单。缓存里没有资料，先用占位，未消耗 SIF 点数。' : '已加入名单，并用本地缓存补全资料（未消耗 SIF 点数）。') + (reuseMsg ? ' ' + reuseMsg : ''));
         return;
       } catch (err) {
         msg.textContent = '读取资料失败，先加入占位：' + (err.message || err);
       }
     }
-    pushManualProduct({
+    const row = {
       asin: raw,
       title: liveMode ? raw : '手动添加的商品（示例，无抓取资料）',
       price: null,
       imageUrl: '',
-      ratingCount: 50,
+      ratingCount: null,
       starRating: null,
       firstAvailableDate: null,
       fromLane: false,
       reused: false,
       manual: true,
-    }, '已加入名单。没有评论数和主图，仅作占位。');
+    };
+    if (liveMode && session && Live) {
+      try { await refreshReuse([raw]); if (reuseByAsin[raw]) applyReuseInfo(row, reuseByAsin[raw]); } catch (_) {}
+    }
+    const reuseMsg = row.reused ? ' 可复用已有 VOC 报告，不新扣采集费用。' : '';
+    pushManualProduct(row, (row.reused ? '已加入名单。' + reuseMsg : '已加入名单。没有评论数和主图，仅作占位。') );
   }
 
   async function regeneratePlans() {
@@ -640,6 +668,23 @@
     $('report-dialog').showModal();
   }
 
+  function applyReuseInfo(p, info) {
+    if (!info) return p;
+    p.reused = true;
+    p.reuseTaskId = info.taskId;
+    p.reuseCollected = info.collected;
+    p.reuseTarget = info.target;
+    p.reuseNote = info.partial && info.collected != null ? ('复用（报告 ' + info.collected + ' 条）') : '复用';
+    return p;
+  }
+
+  async function refreshReuse(asins) {
+    if (!Live || !supabaseClient) return {};
+    reuseByAsin = { ...reuseByAsin, ...(await Live.reuseMap(supabaseClient, asins)) };
+    products.forEach((p) => { if (reuseByAsin[p.asin]) applyReuseInfo(p, reuseByAsin[p.asin]); });
+    return reuseByAsin;
+  }
+
   async function applyCatalogPayload(payload, laneHint) {
     if (!payload) return;
     if (payload.keyword || payload.translation) {
@@ -656,9 +701,25 @@
     (payload.suggestedAsins || []).forEach((a) => selected.add(a));
     if (!selected.size) autoTick();
     renderGrid();
-    $('picker-summary').textContent = `已从赛道/关键词载入 ${products.length} 个评论 ≥50 的商品` +
-      (payload.hiddenBelow50 ? `，另外隐藏了 ${payload.hiddenBelow50} 个评论不足 50 的商品。` : '。') +
-      (payload.cacheHit ? '（目录缓存命中，未消耗 SIF 点数）' : payload.cacheHit === false ? '（已请求关键词前 48，消耗 2 点）' : '');
+    products._hiddenBelow50 = payload.hiddenBelow50;
+    products._topN = payload.topN || 48;
+    products._topNFetched = payload.topNFetched;
+    products._laneOutsideTop48 = payload.laneOutsideTop48 || [];
+    DATA.hiddenBelow50 = payload.hiddenBelow50;
+    DATA.topN = products._topN;
+    DATA.topNFetched = products._topNFetched;
+    DATA.laneOutsideTop48 = products._laneOutsideTop48;
+    const cacheNote = payload.cacheHit ? '（目录缓存命中，未消耗 SIF 点数）' : payload.cacheHit === false ? '（已请求关键词竞争数据，消耗 2 点）' : '';
+    if (Sel && Sel.catalogSummary) {
+      $('picker-summary').textContent = Sel.catalogSummary({
+        visibleCount: products.filter((p) => !p.manual).length,
+        hiddenBelow50: payload.hiddenBelow50,
+        topN: products._topN,
+        topNFetched: products._topNFetched,
+        laneOutside: products._laneOutsideTop48,
+        manualCount: products.filter((p) => p.manual).length,
+      }) + `默认勾选评分已知且偏低的最多 ${MAX} 个（无评分的排在后面）。` + cacheNote;
+    }
   }
 
   async function loadLiveCatalog(token) {
@@ -672,8 +733,7 @@
     if (payload.hiddenBelow50 != null) products._hiddenBelow50 = payload.hiddenBelow50;
     await applyCatalogPayload(payload);
     try {
-      reuseByAsin = await Live.reuseMap(supabaseClient, products.map((p) => p.asin));
-      products.forEach((p) => { if (reuseByAsin[p.asin]) p.reused = true; });
+      await refreshReuse(products.map((p) => p.asin));
       renderGrid();
     } catch (_) { /* 复用查询失败不阻断选品 */ }
     return true;

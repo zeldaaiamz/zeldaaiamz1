@@ -13,13 +13,24 @@
     return /^[A-Z0-9]{10}$/.test(s) ? s : null;
   }
 
+  function hasKnownRating(p) {
+    return p && p.starRating != null && Number.isFinite(Number(p.starRating));
+  }
+
   function visibleProducts(products) {
-    return (products || []).filter((p) => p && p.ratingCount != null && Number(p.ratingCount) >= 50);
+    return (products || []).filter((p) => p && !p.manual && p.ratingCount != null && Number(p.ratingCount) >= 50);
   }
 
   visibleProducts.hiddenCount = function (products) {
-    return (products || []).length - visibleProducts(products).length;
+    return (products || []).filter((p) => p && !p.manual).length - visibleProducts(products).length;
   };
+
+  function listedProducts(products) {
+    const catalog = visibleProducts(products);
+    const manuals = (products || []).filter((p) => p && p.manual);
+    const seen = new Set(catalog.map((p) => p.asin));
+    return catalog.concat(manuals.filter((p) => !seen.has(p.asin)));
+  }
 
   function mergeProducts(laneProducts, catalogProducts) {
     const map = new Map();
@@ -41,12 +52,15 @@
 
   function autoTick(visible, max) {
     const cap = max == null ? MAX : max;
-    return visible
-      .slice()
-      .filter((p) => p.ratingCount != null)
-      .sort((a, b) => (b.ratingCount - a.ratingCount) || ((a.starRating ?? 99) - (b.starRating ?? 99)))
-      .slice(0, cap)
-      .map((p) => p.asin);
+    const known = [];
+    const unknown = [];
+    for (const p of visible || []) {
+      if (p.ratingCount == null) continue;
+      (hasKnownRating(p) ? known : unknown).push(p);
+    }
+    known.sort((a, b) => (Number(a.starRating) - Number(b.starRating)) || (Number(b.ratingCount) - Number(a.ratingCount)));
+    unknown.sort((a, b) => Number(b.ratingCount) - Number(a.ratingCount));
+    return known.concat(unknown).slice(0, cap).map((p) => p.asin);
   }
 
   function canSelect(selected, asin, max) {
@@ -60,7 +74,7 @@
     const asin = normalizeAsin(raw);
     if (!asin) return { ok: false, error: '请输入 10 位 ASIN。' };
     if (products.some((p) => p.asin === asin)) return { ok: false, error: '该 ASIN 已在名单中。' };
-    products.unshift({ asin, title: asin, ratingCount: 50, starRating: null, imageUrl: '', firstAvailableDate: null, price: null, fromLane: false, reused: false, manual: true });
+    products.unshift({ asin, title: asin, ratingCount: null, starRating: null, imageUrl: '', firstAvailableDate: null, price: null, fromLane: false, reused: false, manual: true });
     if (selected.size < cap) selected.add(asin);
     return { ok: true, asin };
   }
@@ -91,9 +105,22 @@
     return { n, reused: n - fresh, fresh, reviews, low, high };
   }
 
+  function catalogSummary({ visibleCount, hiddenBelow50, topN, topNFetched, laneOutside, manualCount }) {
+    const n = topNFetched != null ? topNFetched : (topN || 48);
+    const cap = topN || 48;
+    const shown = visibleCount || 0;
+    const hidden = hiddenBelow50 || 0;
+    let text = `前 ${n} 个中评论≥50 的 ${shown} 个，隐藏 ${hidden} 个`;
+    if (n < cap) text = `关键词返回 ${n} 个（不足 ${cap}），其中评论≥50 的 ${shown} 个，隐藏 ${hidden} 个`;
+    const out = (laneOutside || []).length;
+    if (out) text += `；赛道前10有 ${out} 个不在这 ${n} 名内，未展示`;
+    if (manualCount) text += `；另有 ${manualCount} 个手动添加`;
+    return text + '。';
+  }
+
   return {
     MAX, URGENCY_RANK, EASE_RANK,
-    normalizeAsin, visibleProducts, mergeProducts, autoTick, canSelect, addManual,
-    sortPoints, filterPoints, estimateCost,
+    normalizeAsin, visibleProducts, listedProducts, mergeProducts, autoTick, canSelect, addManual,
+    sortPoints, filterPoints, estimateCost, catalogSummary, hasKnownRating,
   };
 });

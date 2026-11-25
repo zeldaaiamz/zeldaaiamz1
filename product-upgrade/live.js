@@ -64,22 +64,67 @@
 
   function asinsOf(task) {
     if (!task || !task.asins) return [];
-    return String(task.asins).split('+').map((s) => s.trim().toUpperCase()).filter(Boolean);
+    return String(task.asins).split(/[+\s,;]+/).map((s) => s.trim().toUpperCase()).filter((s) => /^[A-Z0-9]{10}$/.test(s));
+  }
+
+  function isReusableTask(task) {
+    if (!task) return false;
+    if (task.status !== '完成') return false;
+    return !!(task.report_path || task.reportPath);
+  }
+
+  function reuseRank(task) {
+    const scope = task.review_scope === 'include_variants' ? 0 : 1;
+    const collected = Number(task.collected_count);
+    const volume = Number.isFinite(collected) ? -collected : 0;
+    return [scope, volume];
+  }
+
+  function reuseFromTasks(tasks, wanted) {
+    const need = new Set((wanted || []).map((a) => String(a).toUpperCase()));
+    const candidates = {};
+    for (const task of tasks || []) {
+      if (!isReusableTask(task)) continue;
+      const mainId = task.duplicate_of || task.id;
+      const target = Number(task.reviews_per_asin);
+      const collected = task.collected_count != null ? Number(task.collected_count) : null;
+      const info = {
+        taskId: mainId,
+        report_path: task.report_path || task.reportPath,
+        collected,
+        target: Number.isFinite(target) ? target : null,
+        scope: task.review_scope || '',
+        partial: collected != null && Number.isFinite(target) && collected < target,
+      };
+      for (const asin of asinsOf(task)) {
+        if (!need.has(asin)) continue;
+        const prev = candidates[asin];
+        const ra = reuseRank(task);
+        const rb = prev ? reuseRank(prev._task) : null;
+        const better = !rb || ra[0] < rb[0] || (ra[0] === rb[0] && ra[1] < rb[1]);
+        if (better) candidates[asin] = { ...info, _task: task };
+      }
+    }
+    const map = {};
+    for (const [asin, info] of Object.entries(candidates)) {
+      const { _task, ...rest } = info;
+      map[asin] = rest;
+    }
+    return map;
   }
 
   async function reuseMap(client, wanted) {
-    const need = new Set((wanted || []).map((a) => String(a).toUpperCase()));
-    const { data, error } = await client.from('voc_tasks').select('id,asins,status,reviews_per_asin,review_scope,report_path,duplicate_of')
-      .eq('status', '完成').eq('reviews_per_asin', 100).eq('review_scope', 'include_variants').order('created_at', { ascending: false }).limit(80);
+    const need = [...new Set((wanted || []).map((a) => String(a).toUpperCase()).filter(Boolean))];
+    if (!need.length) return {};
+    let query = client.from('voc_tasks')
+      .select('id,asins,status,reviews_per_asin,review_scope,report_path,duplicate_of,collected_count')
+      .eq('status', '完成')
+      .not('report_path', 'is', null)
+      .order('created_at', { ascending: false })
+      .limit(200);
+    const { data, error } = await query;
     if (error) throw error;
-    const map = {};
-    for (const task of data || []) {
-      const mainId = task.duplicate_of || task.id;
-      for (const asin of asinsOf(task)) {
-        if (need.has(asin) && !map[asin]) map[asin] = { taskId: mainId, report_path: task.report_path };
-      }
-    }
-    return map;
+    return reuseFromTasks(data || [], need);
   }
 
   async function submitVoc(client, asins, keyword) {
@@ -167,7 +212,7 @@
   }
 
   root.ProductUpgradeLive = {
-    apiBase, request, catalogPath, extractSummaries, asinsOf, reuseMap,
+    apiBase, request, catalogPath, extractSummaries, asinsOf, isReusableTask, reuseFromTasks, reuseMap,
     submitVoc, fetchTask, downloadReport, saveRun, updateRun, replacePoints, insertPoint, replacePlans, insertPlan, loadRun,
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);
