@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f6f7f4">
+  <meta name="color-scheme" content="light">
+  <title>产品升级 · 从赛道挖未满足需求</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">跳到内容</a>
+  <!-- 规划：root-finder 赛道卡片将增加「产品升级」按钮，携带 keyword + 前 10 个商品进入本页。本原型未改 root-finder 文件。 -->
+  <div class="demo-banner" id="demo-banner" hidden>
+    <span><strong>示例数据，仅供看布局</strong> · 未连接 VOC / SIF，也不会提交任务</span>
+    <div class="demo-switch" role="tablist" aria-label="演示阶段">
+      <button type="button" data-view="pick" aria-pressed="true">选产品</button>
+      <button type="button" data-view="voc" aria-pressed="false">VOC 进行中</button>
+      <button type="button" data-view="results" aria-pressed="false">结果已出</button>
+    </div>
+  </div>
+
+  <header class="topnav">
+    <a class="brand" href="../tool/"><span class="mark" aria-hidden="true">升</span><span>产品升级 <span style="color:#91a197;font-weight:500">/ sif选赛道后续</span></span></a>
+    <nav class="top-links" aria-label="相关页面">
+      <a class="small-button" href="../root-finder/">← 返回选赛道</a>
+      <a class="small-button" href="../voc/">用户洞察 VOC</a>
+      <a class="small-button" href="../tool/">总工作台</a>
+    </nav>
+  </header>
+
+  <main id="main" class="shell">
+    <section class="lane-card" aria-labelledby="lane-title">
+      <p class="eyebrow">LANE · 美国站</p>
+      <h1 id="lane-title"></h1>
+      <div class="lane-meta" id="lane-meta"></div>
+    </section>
+
+    <section id="view-pick" class="section" data-view-panel="pick">
+      <div class="section-head">
+        <div>
+          <h2>选择要分析的商品</h2>
+          <p id="picker-summary">评论不足 50 的商品已隐藏。默认勾选 7 个：评论多、评分偏低的优先。最多 7 个。</p>
+        </div>
+      </div>
+      <div class="picker-toolbar">
+        <div class="field">
+          <label for="manual-asin">手动添加 ASIN</label>
+          <input id="manual-asin" maxlength="10" placeholder="例如 B0H2DKG7TG" autocomplete="off" spellcheck="false">
+        </div>
+        <button class="outline" type="button" id="add-asin">添加</button>
+        <p class="hint" id="manual-msg" role="status"></p>
+      </div>
+      <div id="product-grid" class="grid" aria-live="polite"></div>
+      <div class="cost-bar">
+        <div>
+          <strong id="cost-text">已选 0 / 7</strong>
+          <div class="hint" id="cost-detail">送 VOC 后将按每 ASIN 最多 100 条评论采集（示例估算）。</div>
+        </div>
+        <button class="primary" type="button" id="send-voc">送 VOC</button>
+      </div>
+    </section>
+
+    <section id="view-voc" class="section" data-view-panel="voc" hidden>
+      <div class="section-head">
+        <div>
+          <h2>VOC 任务进度</h2>
+          <p>示例：一个任务打包本次勾选的商品。失败或评论库未收录的会跳过并标明。</p>
+        </div>
+      </div>
+      <article class="task-card">
+        <p class="eyebrow" id="task-name"></p>
+        <div class="steps" id="task-steps" aria-label="任务阶段"></div>
+        <div class="progress" aria-hidden="true"><i id="task-bar" style="width:0"></i></div>
+        <p class="hint" id="task-progress-text"></p>
+        <ul class="asin-status" id="task-asins"></ul>
+        <ul class="flag-list" id="task-flags"></ul>
+        <p style="margin:16px 0 0"><button class="outline" type="button" id="open-report-voc" hidden>打开示例报告</button></p>
+      </article>
+    </section>
+
+    <section id="view-results" class="section" data-view-panel="results" hidden>
+      <div class="section-head">
+        <div>
+          <h2>VOC 任务</h2>
+          <p>示例报告已生成。下面的改进点和方案都是演示内容，不是真实模型输出。</p>
+        </div>
+        <button class="outline" type="button" id="open-report-done">打开示例报告</button>
+      </div>
+      <article class="task-card" id="results-task"></article>
+
+      <div class="section-head" style="margin-top:28px">
+        <div>
+          <h2>改进点</h2>
+          <p>VOC 评论分析与 AI 潜在需求分开标注。勾选后可据此重新生成方案；也可以加上你自己的观察。</p>
+        </div>
+        <button class="outline" type="button" id="add-point-btn">+ 我的观察</button>
+      </div>
+      <div id="point-form-slot"></div>
+      <div class="points" id="points"></div>
+
+      <div class="section-head" style="margin-top:28px">
+        <div>
+          <h2>产品方案</h2>
+          <p>按实现成本从低到高排列。重新生成只在示例里切换另一组方案，不会调用模型。</p>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="outline" type="button" id="regen-plans">重新生成方案</button>
+          <button class="outline" type="button" id="add-plan-btn">+ 我的方案</button>
+        </div>
+      </div>
+      <div id="plan-form-slot"></div>
+      <div class="plans" id="plans"></div>
+    </section>
+  </main>
+
+  <footer class="shell" style="padding-top:0">
+    <span class="footer-mark">PRODUCT UPGRADE</span>
+    <span>从赛道未满足需求到产品方案 · 本页为布局原型</span>
+  </footer>
+
+  <dialog class="report-dialog" id="report-dialog" aria-labelledby="report-dialog-title">
+    <div class="inner">
+      <h2 id="report-dialog-title">示例 VOC 报告</h2>
+      <p>正式环境会打开已生成的用户洞察报告。本原型不跳转、不读取真实报告文件。</p>
+      <p class="hint">任务编号：demo-task-suncatcher · 站点 US · 含变体评论 · 每 ASIN 目标 100 条</p>
+      <form method="dialog" style="margin-top:16px"><button class="primary" value="close">关闭</button></form>
+    </div>
+  </dialog>
+
+  <script src="../assets/vendor/supabase.js"></script>
+  <script src="../assets/config.js"></script>
+  <script src="demo-data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
