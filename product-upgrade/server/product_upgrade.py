@@ -884,3 +884,212 @@ def live_deps(auth_fn):
     except (OSError, ValueError):
         key = None
     return Deps(auth=auth_fn, sif=_Sif(), store=store, lanes_by_id=lanes_by_id, asin_lookup=asin_lookup, llm=ArkMini(key))
+
+
+STAGE_PILL = {
+    '排队中': '排队中',
+    '采集': '抓评论',
+    '抓评论': '抓评论',
+    '标注': '标注中',
+    '标注中': '标注中',
+    '归集': '生成报告',
+    '生成旅程': '生成报告',
+    '生成报告': '生成报告',
+    '报告已生成': '完成',
+    '完成': '完成',
+    '失败': '失败',
+}
+
+_ASIN_RE = re.compile(r'^[A-Z0-9]{10}$')
+
+
+def _task_asins(task: dict | None, strict: bool = True) -> list[str]:
+    if not task or not task.get('asins'):
+        return []
+    raw = task.get('asins')
+    parts = raw if isinstance(raw, list) else re.split(r'[+\s,;]+', str(raw))
+    out = []
+    for part in parts:
+        s = str(part).strip().upper()
+        if not s:
+            continue
+        if not strict or _ASIN_RE.fullmatch(s):
+            out.append(s)
+    return out
+
+
+def stage_pill(task: dict | None) -> str:
+    if not task:
+        return '排队中'
+    if task.get('status') == '失败':
+        return '失败'
+    if task.get('status') == '完成':
+        return '完成'
+    raw = task.get('execution_phase') or task.get('status') or task.get('stage') or '排队中'
+    return STAGE_PILL.get(raw, raw)
+
+
+def _target_reviews(task: dict | None) -> float:
+    asins = _task_asins(task)
+    per = task.get('reviews_per_asin') if task else None
+    try:
+        per_n = float(per)
+    except (TypeError, ValueError):
+        per_n = 0
+    from_asins = len(asins) * per_n if asins and per_n else 0
+    collected = (task or {}).get('collected_count')
+    if collected is None:
+        collected = (task or {}).get('collected')
+    try:
+        collected_n = float(collected)
+    except (TypeError, ValueError):
+        collected_n = 0
+    return from_asins or collected_n or 0
+
+
+def progress_pct(task: dict | None) -> int:
+    stage = stage_pill(task)
+    if stage in ('完成', '失败'):
+        return 100
+    if stage == '排队中':
+        return 8
+    if stage == '抓评论':
+        target = _target_reviews(task) or 1
+        c = (task or {}).get('collected_count')
+        if c is None:
+            c = (task or {}).get('collected') or 0
+        try:
+            c = float(c)
+        except (TypeError, ValueError):
+            c = 0
+        return int(round(10 + 30 * min(1, max(0, c / target))))
+    if stage == '标注中':
+        collected = (task or {}).get('collected_count')
+        if collected is None:
+            collected = (task or {}).get('collected') or 0
+        try:
+            collected = float(collected)
+        except (TypeError, ValueError):
+            collected = 0
+        denom = collected or _target_reviews(task) or 1
+        a = (task or {}).get('annotated_count')
+        if a is None:
+            a = (task or {}).get('annotated') or 0
+        try:
+            a = float(a)
+        except (TypeError, ValueError):
+            a = 0
+        return int(round(45 + 35 * min(1, max(0, a / denom))))
+    if stage == '生成报告':
+        return 90
+    return 20
+
+
+def _report_path_of(task: dict | None, versions: list | None) -> str | None:
+    if task and (task.get('report_path') or task.get('reportPath')):
+        return task.get('report_path') or task.get('reportPath')
+    for v in versions or []:
+        if v and (v.get('report_path') or v.get('reportPath')):
+            return v.get('report_path') or v.get('reportPath')
+    return None
+
+
+def _asin_for_review(task: dict | None, n: int) -> str:
+    rows = ((task or {}).get('sample_summary') or {}).get('perAsin') or []
+    for row in rows:
+        idxs = row.get('reviewIndices') or row.get('review_indices') or []
+        for x in idxs:
+            try:
+                if int(x) == int(n):
+                    return str(row.get('requestedAsin') or row.get('asin') or '').upper()
+            except (TypeError, ValueError):
+                continue
+    return ''
+
+
+def _collect_failed(task: dict, selected: list[str]) -> list[dict]:
+    failed: list[dict] = []
+    seen: set[str] = set()
+
+    def add(asin, reason):
+        a = str(asin or '').upper()
+        if not a or a in seen:
+            return
+        seen.add(a)
+        failed.append({'asin': a, 'reason': reason or '失败'})
+
+    for f in task.get('failed_asins') or []:
+        if isinstance(f, dict):
+            add(f.get('asin'), f.get('reason'))
+    for row in ((task.get('sample_summary') or {}).get('perAsin') or []):
+        asin = row.get('requestedAsin') or row.get('asin')
+        try:
+            count = int(row.get('count'))
+        except (TypeError, ValueError):
+            count = -1
+        if asin and count == 0:
+            stop = row.get('stopReason') or row.get('stop_reason') or '未采集到评论'
+            add(asin, f'{stop}（0 条）')
+    reason = task.get('failure_reason')
+    if reason:
+        m = re.search(r'评论\s*(\d+)', str(reason))
+        if m:
+            asin = _asin_for_review(task, int(m.group(1)))
+            if asin:
+                add(asin, reason)
+    return failed
+
+
+def task_outcome(task: dict | None, opts: dict | None = None) -> dict:
+    opts = opts or {}
+    selected_raw = opts.get('selected') or _task_asins(task)
+    selected = [str(a).upper() for a in selected_raw if a]
+    reused = opts.get('reusedTasks') or opts.get('reused_tasks') or []
+    versions = opts.get('versions') or []
+    failed = _collect_failed(task or {}, selected)
+    failed_set = {f['asin'] for f in failed}
+    reports: list[dict] = []
+    ok: list[str] = []
+    path = _report_path_of(task, versions)
+    if path and task:
+        reports.append({'id': task.get('id'), 'report_path': path, 'status': '完成'})
+        mine = set(_task_asins(task, strict=False))
+        for a in selected:
+            if a not in failed_set and a in mine:
+                ok.append(a)
+    seen_report = {f"{r.get('id') or ''}|{r['report_path']}" for r in reports}
+    for t in reused:
+        p = (t or {}).get('report_path') or (t or {}).get('reportPath')
+        if not p:
+            continue
+        key = f"{(t or {}).get('id') or ''}|{p}"
+        if key not in seen_report:
+            seen_report.add(key)
+            reports.append({'id': (t or {}).get('id'), 'report_path': p, 'status': '完成'})
+        for a in _task_asins(t):
+            if a in selected and a not in failed_set and a not in ok:
+                ok.append(a)
+    status = (task or {}).get('status')
+    in_flight = bool(status and status not in ('完成', '失败'))
+    if not in_flight:
+        for a in selected:
+            if a not in ok and a not in failed_set:
+                failed.append({'asin': a, 'reason': '任务未完成，没有可用报告'})
+                failed_set.add(a)
+    aggregate = bool(reports and ok)
+    terminal = (not in_flight) and (not aggregate)
+    notice = ''
+    if aggregate and failed:
+        labeled = '标注' in str((task or {}).get('failure_reason') or '') or any('标注' in str(f.get('reason') or '') for f in failed)
+        kind = '标注失败' if labeled else '失败'
+        notice = f'{len(failed)} 个商品{kind}已跳过，用其余 {len(ok)} 个汇总'
+    return {
+        'stage': stage_pill(task),
+        'terminal': terminal,
+        'aggregate': aggregate,
+        'inFlight': in_flight,
+        'reports': reports,
+        'okAsins': ok,
+        'failed': failed,
+        'notice': notice,
+    }

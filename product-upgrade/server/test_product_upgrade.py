@@ -434,5 +434,78 @@ class AggregateTests(unittest.TestCase):
         self.assertEqual(status, 401)
 
 
+
+
+class TestVocOutcome(unittest.TestCase):
+    F1 = {
+        'id': 'd19cb635-5513-4259-9e15-8b8cadc4317b',
+        'asins': 'B0GYS14N76+B0GYS3SRWS+B0GYS45FR3+B0H3TBR8G5+B0H3TCQ2N2+B0H3TPYH41+B0H56HW5K2',
+        'status': '失败',
+        'execution_phase': '标注',
+        'collected_count': 600,
+        'annotated_count': 99,
+        'report_path': None,
+        'failure_reason': '标注连续两次失败，等待核对：标签格式不符合维度约束：评论 99 / 产品使用对象，最多5个，每个2–8字',
+        'sample_summary': {
+            'total': 600,
+            'perAsin': [
+                {'requestedAsin': 'B0GYS14N76', 'count': 100, 'reviewIndices': list(range(1, 101))},
+                {'requestedAsin': 'B0GYS3SRWS', 'count': 100, 'reviewIndices': list(range(101, 201))},
+                {'requestedAsin': 'B0GYS45FR3', 'count': 100},
+                {'requestedAsin': 'B0H3TBR8G5', 'count': 100},
+                {'requestedAsin': 'B0H3TCQ2N2', 'count': 100},
+                {'requestedAsin': 'B0H3TPYH41', 'count': 100},
+                {'requestedAsin': 'B0H56HW5K2', 'count': 0, 'stopReason': '接口不足一页'},
+            ],
+        },
+    }
+
+    def test_stage_pill_maps_backend_phases(self):
+        self.assertEqual(pu.stage_pill({'status': '抓评论', 'execution_phase': '采集'}), '抓评论')
+        self.assertEqual(pu.stage_pill({'status': '标注中', 'execution_phase': '标注'}), '标注中')
+        self.assertEqual(pu.stage_pill({'status': '生成报告', 'execution_phase': '归集'}), '生成报告')
+        self.assertEqual(pu.stage_pill({'status': '完成', 'execution_phase': '报告已生成'}), '完成')
+        self.assertEqual(pu.stage_pill({'status': '失败', 'execution_phase': '标注'}), '失败')
+
+    def test_progress_grows_with_counts(self):
+        self.assertLess(pu.progress_pct({'status': '排队中'}), pu.progress_pct({'status': '抓评论', 'execution_phase': '采集', 'collected_count': 0}))
+        half = pu.progress_pct({'status': '标注中', 'execution_phase': '标注', 'collected_count': 600, 'annotated_count': 300})
+        start = pu.progress_pct({'status': '标注中', 'execution_phase': '标注', 'collected_count': 600, 'annotated_count': 0})
+        self.assertGreater(half, start)
+        self.assertEqual(pu.progress_pct({'status': '完成', 'report_path': 'x'}), 100)
+
+    def test_f1_no_report_is_terminal_and_blames_review_owner(self):
+        o = pu.task_outcome(self.F1, {'selected': self.F1['asins'].split('+')})
+        self.assertTrue(o['terminal'])
+        self.assertFalse(o['aggregate'])
+        self.assertEqual(o['okAsins'], [])
+        by_asin = {f['asin']: f['reason'] for f in o['failed']}
+        self.assertIn('评论 99', by_asin['B0GYS14N76'])
+        self.assertIn('0 条', by_asin['B0H56HW5K2'])
+        self.assertNotIn('评论 99', by_asin.get('B0GYS3SRWS') or '')
+        self.assertEqual(len(o['failed']), 7)
+
+    def test_failed_task_with_report_aggregates_partial(self):
+        asins = ['B0AAAAAAA1', 'B0AAAAAAA2', 'B0AAAAAAA3', 'B0AAAAAAA4', 'B0AAAAAAA5', 'B0AAAAAAA6', 'B0FAIL0001']
+        t = {
+            'id': 'partial-1', 'asins': '+'.join(asins), 'status': '失败', 'execution_phase': '标注',
+            'report_path': 'voc/partial-1-abcdefgh.html',
+            'failure_reason': '标注连续两次失败：标签格式不符合维度约束',
+            'failed_asins': [{'asin': 'B0FAIL0001', 'reason': '标注连续两次失败：标签格式不符合维度约束'}],
+        }
+        o = pu.task_outcome(t, {'selected': asins})
+        self.assertTrue(o['aggregate'])
+        self.assertEqual(len(o['okAsins']), 6)
+        self.assertEqual([f['asin'] for f in o['failed']], ['B0FAIL0001'])
+        self.assertRegex(o['notice'], r'1 个商品标注失败已跳过，用其余 6 个汇总')
+
+    def test_failed_task_uses_report_versions(self):
+        asins = ['B0AAAAAAA1', 'B0FAIL0001']
+        t = {'id': 'v1', 'asins': '+'.join(asins), 'status': '失败', 'execution_phase': '标注', 'report_path': None, 'failure_reason': '标注失败', 'failed_asins': [{'asin': 'B0FAIL0001', 'reason': '标注失败'}]}
+        o = pu.task_outcome(t, {'selected': asins, 'versions': [{'report_path': 'voc/v1-abcdefgh.html'}]})
+        self.assertTrue(o['aggregate'])
+        self.assertEqual(o['okAsins'], ['B0AAAAAAA1'])
+
+
 if __name__ == '__main__':
     unittest.main()

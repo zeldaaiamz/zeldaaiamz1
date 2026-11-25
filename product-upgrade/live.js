@@ -67,6 +67,12 @@
     return String(task.asins).split(/[+\s,;]+/).map((s) => s.trim().toUpperCase()).filter((s) => /^[A-Z0-9]{10}$/.test(s));
   }
 
+  function listedAsins(task) {
+    if (!task || !task.asins) return [];
+    if (Array.isArray(task.asins)) return task.asins.map((s) => String(s).trim().toUpperCase()).filter(Boolean);
+    return String(task.asins).split(/[+\s,;]+/).map((s) => s.trim().toUpperCase()).filter(Boolean);
+  }
+
   function isReusableTask(task) {
     if (!task) return false;
     if (task.status !== '完成') return false;
@@ -142,6 +148,12 @@
     const { data, error } = await client.from('voc_tasks').select('*').eq('id', id).maybeSingle();
     if (error) throw error;
     return data;
+  }
+
+  async function fetchReportVersions(client, taskId) {
+    const { data, error } = await client.from('voc_report_versions').select('*').eq('task_id', taskId).order('generated_at', { ascending: false });
+    if (error) throw error;
+    return data || [];
   }
 
   async function downloadReport(client, bucket, reportPath) {
@@ -323,10 +335,231 @@
     };
   }
 
+
+  const STAGE_PILL = {
+    '排队中': '排队中',
+    '采集': '抓评论',
+    '抓评论': '抓评论',
+    '标注': '标注中',
+    '标注中': '标注中',
+    '归集': '生成报告',
+    '生成旅程': '生成报告',
+    '生成报告': '生成报告',
+    '报告已生成': '完成',
+    '完成': '完成',
+    '失败': '失败',
+  };
+
+  function stagePill(task) {
+    if (!task) return '排队中';
+    if (task.status === '失败') return '失败';
+    if (task.status === '完成') return '完成';
+    const raw = task.execution_phase || task.status || task.stage || '排队中';
+    return STAGE_PILL[raw] || raw;
+  }
+
+  function targetReviews(task) {
+    const asins = asinsOf(task);
+    const per = Number(task && task.reviews_per_asin);
+    const fromAsins = asins.length && Number.isFinite(per) ? asins.length * per : 0;
+    const collected = Number(task && (task.collected_count != null ? task.collected_count : task.collected));
+    return fromAsins || (Number.isFinite(collected) ? collected : 0);
+  }
+
+  function progressPct(task) {
+    const stage = stagePill(task);
+    if (stage === '完成' || stage === '失败') return 100;
+    if (stage === '排队中') return 8;
+    if (stage === '抓评论') {
+      const target = targetReviews(task) || 1;
+      const c = Number(task && (task.collected_count != null ? task.collected_count : task.collected)) || 0;
+      return Math.round(10 + 30 * Math.min(1, Math.max(0, c / target)));
+    }
+    if (stage === '标注中') {
+      const collected = Number(task && (task.collected_count != null ? task.collected_count : task.collected)) || 0;
+      const denom = collected || targetReviews(task) || 1;
+      const a = Number(task && (task.annotated_count != null ? task.annotated_count : task.annotated)) || 0;
+      return Math.round(45 + 35 * Math.min(1, Math.max(0, a / denom)));
+    }
+    if (stage === '生成报告') return 90;
+    return 20;
+  }
+
+  function reportPathOf(task, versions) {
+    if (task && (task.report_path || task.reportPath)) return task.report_path || task.reportPath;
+    const list = versions || [];
+    const hit = list.find((v) => v && (v.report_path || v.reportPath));
+    return hit ? (hit.report_path || hit.reportPath) : null;
+  }
+
+  function asinForReview(task, n) {
+    const rows = (task && task.sample_summary && task.sample_summary.perAsin) || [];
+    for (const row of rows) {
+      const idxs = row.reviewIndices || row.review_indices || [];
+      for (const x of idxs) {
+        if (Number(x) === Number(n)) return String(row.requestedAsin || row.asin || '').toUpperCase();
+      }
+    }
+    return '';
+  }
+
+  function collectFailed(task, selected) {
+    const failed = [];
+    const seen = new Set();
+    function add(asin, reason) {
+      const a = String(asin || '').toUpperCase();
+      if (!a || seen.has(a)) return;
+      seen.add(a);
+      failed.push({ asin: a, reason: reason || '失败' });
+    }
+    if (Array.isArray(task && task.failed_asins)) {
+      for (const f of task.failed_asins) add(f.asin, f.reason);
+    }
+    const rows = (task && task.sample_summary && task.sample_summary.perAsin) || [];
+    for (const row of rows) {
+      const asin = row.requestedAsin || row.asin;
+      const count = Number(row.count);
+      if (asin && count === 0) {
+        const stop = row.stopReason || row.stop_reason || '未采集到评论';
+        add(asin, stop + '（0 条）');
+      }
+    }
+    const reason = task && task.failure_reason;
+    if (reason) {
+      const m = String(reason).match(/评论\s*(\d+)/);
+      if (m) {
+        const asin = asinForReview(task, Number(m[1]));
+        if (asin) add(asin, reason);
+      }
+    }
+    return failed;
+  }
+
+  function taskOutcome(task, opts) {
+    opts = opts || {};
+    const selected = (opts.selected && opts.selected.length ? opts.selected : asinsOf(task)).map((a) => String(a).toUpperCase()).filter(Boolean);
+    const reused = opts.reusedTasks || [];
+    const versions = opts.versions || [];
+    const failed = collectFailed(task || {}, selected);
+    const failedSet = new Set(failed.map((f) => f.asin));
+    const reports = [];
+    const ok = [];
+    const path = reportPathOf(task, versions);
+    if (path && task) {
+      reports.push({ id: task.id, report_path: path, status: '完成' });
+      const mine = new Set(listedAsins(task));
+      for (const a of selected) {
+        if (!failedSet.has(a) && mine.has(a)) ok.push(a);
+      }
+    }
+    const seenReport = new Set(reports.map((r) => String(r.id || '') + '|' + r.report_path));
+    for (const t of reused) {
+      const p = t && (t.report_path || t.reportPath);
+      if (!p) continue;
+      const key = String(t.id || '') + '|' + p;
+      if (!seenReport.has(key)) {
+        seenReport.add(key);
+        reports.push({ id: t.id, report_path: p, status: '完成' });
+      }
+      for (const a of asinsOf(t)) {
+        if (selected.includes(a) && !failedSet.has(a) && !ok.includes(a)) ok.push(a);
+      }
+    }
+    const status = task && task.status;
+    const inFlight = !!(status && status !== '完成' && status !== '失败');
+    if (!inFlight) {
+      for (const a of selected) {
+        if (!ok.includes(a) && !failedSet.has(a)) {
+          failed.push({ asin: a, reason: '任务未完成，没有可用报告' });
+          failedSet.add(a);
+        }
+      }
+    }
+    const aggregate = reports.length > 0 && ok.length > 0;
+    const terminal = !inFlight && !aggregate;
+    let notice = '';
+    if (aggregate && failed.length) {
+      const labeled = /标注/.test((task && task.failure_reason) || '') || failed.some((f) => /标注/.test(f.reason || ''));
+      notice = failed.length + ' 个商品' + (labeled ? '标注失败' : '失败') + '已跳过，用其余 ' + ok.length + ' 个汇总';
+    }
+    return {
+      stage: stagePill(task),
+      terminal,
+      aggregate,
+      inFlight: !!inFlight,
+      reports,
+      okAsins: ok,
+      failed,
+      notice,
+    };
+  }
+
+  function runSnapshot(lane, products, asins) {
+    lane = lane || {};
+    const want = (asins && asins.length ? asins : (products || []).map((p) => p.asin)).map((a) => String(a).toUpperCase());
+    const byAsin = {};
+    for (const p of products || []) byAsin[String(p.asin).toUpperCase()] = p;
+    return {
+      lane: {
+        id: lane.id || '',
+        keyword: lane.keyword || '',
+        translation: lane.translation || '',
+        weeklySearchVolume: lane.weeklySearchVolume != null ? lane.weeklySearchVolume : null,
+        dataPeriod: lane.dataPeriod || '',
+        market: lane.market || 'US',
+        tags: (lane.tags || []).map((t) => (typeof t === 'string' ? { label: t } : { label: (t && t.label) || '' })),
+      },
+      products: want.map((asin) => {
+        const p = byAsin[asin] || { asin };
+        return {
+          asin,
+          title: p.title || '',
+          imageUrl: p.imageUrl || p.img || '',
+          price: p.price != null ? p.price : null,
+          ratingCount: p.ratingCount != null ? p.ratingCount : null,
+          starRating: p.starRating != null ? p.starRating : null,
+          firstAvailableDate: p.firstAvailableDate || null,
+          fromLane: !!p.fromLane,
+          manual: !!p.manual,
+        };
+      }),
+    };
+  }
+
+  function fromSnapshot(snap) {
+    if (!snap || typeof snap !== 'object') return null;
+    const lane = snap.lane || {};
+    const products = Array.isArray(snap.products) ? snap.products : [];
+    return {
+      lane: {
+        id: lane.id || '',
+        keyword: lane.keyword || '',
+        translation: lane.translation || '',
+        weeklySearchVolume: lane.weeklySearchVolume != null ? lane.weeklySearchVolume : null,
+        dataPeriod: lane.dataPeriod || '',
+        market: lane.market || 'US',
+        tags: Array.isArray(lane.tags) ? lane.tags.map((t) => (typeof t === 'string' ? { label: t } : { label: (t && t.label) || '' })) : [],
+      },
+      products: products.map((p) => ({
+        asin: String((p && p.asin) || '').toUpperCase(),
+        title: (p && p.title) || '',
+        imageUrl: (p && (p.imageUrl || p.img)) || '',
+        price: p && p.price != null ? p.price : null,
+        ratingCount: p && p.ratingCount != null ? p.ratingCount : null,
+        starRating: p && p.starRating != null ? p.starRating : null,
+        firstAvailableDate: (p && p.firstAvailableDate) || null,
+        fromLane: !!(p && p.fromLane),
+        manual: !!(p && p.manual),
+        reused: false,
+      })).filter((p) => p.asin),
+    };
+  }
+
   root.ProductUpgradeLive = {
     apiBase, request, catalogPath, extractSummaries, asinsOf, isReusableTask, reuseFromTasks, reuseMap,
-    submitVoc, fetchTask, downloadReport, saveRun, updateRun, replacePoints, insertPoint, replacePlans, insertPlan, loadRun,
+    submitVoc, fetchTask, fetchReportVersions, downloadReport, saveRun, updateRun, replacePoints, insertPoint, replacePlans, insertPlan, loadRun,
     mapPoint, mapPlan, planLiveBoot, restorableSearch, splitRunRecords,
+    stagePill, progressPct, taskOutcome, runSnapshot, fromSnapshot,
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);
 

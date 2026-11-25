@@ -394,13 +394,21 @@ async def run_mixed(browser):
     await shot(page, 'live-e2e-08-mixed-pick.png')
     await page.click('#send-voc')
     await page.wait_for_selector('#view-voc:not([hidden])', timeout=10000)
-    # collect progress statuses
+    # collect progress statuses + pill mapping / bar
     seen = []
+    pills = []
+    bars = []
     deadline = asyncio.get_event_loop().time() + 15
     while asyncio.get_event_loop().time() < deadline:
         txt = await page.locator('#task-progress-text').inner_text()
+        current = ''
+        if await page.locator('#task-steps .step-pill.current').count():
+            current = (await page.locator('#task-steps .step-pill.current').first.inner_text()).strip()
+        width = await page.locator('#task-bar').evaluate('el => el.style.width')
         if txt and (not seen or seen[-1] != txt):
             seen.append(txt)
+            pills.append(current)
+            bars.append(width)
             name = f'live-e2e-09-progress-{len(seen):02d}.png'
             await shot(page, name)
         if await page.locator('#view-results:not([hidden])').count():
@@ -412,6 +420,9 @@ async def run_mixed(browser):
     failed_ok = 'B0FAIL0001' in results_text and ('未收录' in results_text or '失败' in results_text)
     phases_ok = any('排队中' in s or '抓评论' in s or '标注中' in s for s in seen)
     no_demo_nums = all('520' not in s and '380' not in s and '示例' not in s for s in seen)
+    pill_collect = any(s and '抓评论' in s and pills[i] == '抓评论' for i, s in enumerate(seen))
+    pill_label = any(s and '标注中' in s and pills[i] == '标注中' for i, s in enumerate(seen))
+    bar_moves = any(w and w != '62%' for w in bars)
     url = page.url
     rpc = await page.evaluate('() => (JSON.parse(localStorage.getItem("__PU_E2E_DB")||"{}").rpcCalls||[])')
     submitted = [c for c in rpc if c.get('name') == 'voc_submit_task']
@@ -420,6 +431,11 @@ async def run_mixed(browser):
         'mixed_progress_to_results',
         phases_ok and no_demo_nums and failed_ok and '挂钩不稳' in results_text and submitted and 'run=' in url and not hits,
         seen=seen, url=url, rpc=submitted, hits=hits, failed_ok=failed_ok,
+    )
+    record(
+        'stage_pills_map_backend_phases',
+        pill_collect and pill_label and bar_moves,
+        pills=pills, bars=bars, seen=seen, pill_collect=pill_collect, pill_label=pill_label, bar_moves=bar_moves,
     )
     record('failed_asin_flagged', failed_ok, text=results_text[:400])
 
@@ -554,6 +570,214 @@ async def run_only_url(browser):
 
 
 
+
+PARTIAL_RUN_ID = 'aaaaaaaa-1111-4111-8111-000000000001'
+FAILED_RUN_ID = 'aaaaaaaa-1111-4111-8111-000000000002'
+VOC_RUN_ID = 'aaaaaaaa-1111-4111-8111-000000000003'
+PARTIAL_TASK_ID = 'task-partial-e2e-0001'
+FAILED_TASK_ID = 'task-failed-e2e-0001'
+VOC_TASK_ID = 'task-collect-e2e-0001'
+
+LANE_SNAP = {
+    'id': '2e14d6a36a08021128a6f819110444ed',
+    'keyword': 'stain glass puzzle suncatcher',
+    'translation': '彩色玻璃拼图阳光捕捉器',
+    'weeklySearchVolume': 1520,
+    'dataPeriod': '近30天',
+    'market': 'US',
+    'tags': [{'label': '新兴赛道'}, {'label': '流量达标'}, {'label': '黑马'}],
+}
+
+
+def _run_row(run_id, task_id, status, asins, snapshot_products, failed=None):
+    return {
+        'id': run_id,
+        'user_id': '11111111-1111-4111-8111-111111111111',
+        'keyword': 'stain glass puzzle suncatcher',
+        'market': 'US',
+        'lane_id': LANE_SNAP['id'],
+        'asins': asins,
+        'voc_task_ids': [task_id],
+        'status': status,
+        'failed_asins': failed or [],
+        'snapshot': {'lane': LANE_SNAP, 'products': snapshot_products},
+    }
+
+
+async def partial_failure_aggregates(browser):
+    asins = ['B0H56HW5K2', 'B0FAIL0001']
+    products = [
+        {'asin': 'B0H56HW5K2', 'title': 'Stained Glass Suncatcher A', 'imageUrl': ''},
+        {'asin': 'B0FAIL0001', 'title': 'Failed item', 'imageUrl': ''},
+    ]
+    seed = {
+        'runs': {PARTIAL_RUN_ID: _run_row(PARTIAL_RUN_ID, PARTIAL_TASK_ID, 'voc', asins, products, [{'asin': 'B0FAIL0001', 'reason': '标注连续两次失败'}])},
+        'points': {},
+        'plans': {},
+        'vocPoll': 0,
+        'rpcCalls': [],
+        'reuseTasks': [],
+        'tasks': {
+            PARTIAL_TASK_ID: {
+                'id': PARTIAL_TASK_ID,
+                'asins': 'B0H56HW5K2+B0FAIL0001',
+                'status': '失败',
+                'execution_phase': '标注',
+                'collected_count': 100,
+                'annotated_count': 80,
+                'report_path': 'reports/task-partial-e2e-0001.html',
+                'failure_reason': '标注连续两次失败：标签格式不符合维度约束',
+                'failed_asins': [{'asin': 'B0FAIL0001', 'reason': '标注连续两次失败：标签格式不符合维度约束'}],
+                'reviews_per_asin': 100,
+            }
+        },
+        'reportVersions': [{'task_id': PARTIAL_TASK_ID, 'report_path': 'reports/task-partial-e2e-0001.html'}],
+    }
+    page = await new_page(browser, catalog_delay=0.0, seed_db=seed)
+    only = 'http://127.0.0.1:8777/product-upgrade/?live=1&run=' + PARTIAL_RUN_ID
+    await page.goto(only, wait_until='domcontentloaded', timeout=60000)
+    await page.wait_for_selector('body.live-ready', timeout=20000)
+    await page.wait_for_selector('#view-results:not([hidden]) #points .point', timeout=20000)
+    text = await body_text(page)
+    hits = visible_text_ok(text)
+    await shot(page, 'live-e2e-16-partial-aggregate.png')
+    record(
+        'partial_failure_aggregates',
+        await page.locator('#view-results:not([hidden])').count()
+        and '挂钩不稳' in text
+        and '1 个商品标注失败已跳过，用其余 1 个汇总' in text
+        and 'B0FAIL0001' in text
+        and '载入商品目录失败' not in text
+        and page._catalog_hits == 0
+        and not hits,
+        url=page.url, catalog_hits=page._catalog_hits, hits=hits, head=text[:500],
+    )
+    await page._e2e_ctx.close()
+
+
+async def partial_failure_terminal_when_no_report(browser):
+    asins = ['B0H56HW5K2', 'B0GYS14N76']
+    products = [
+        {'asin': 'B0H56HW5K2', 'title': 'Zero review item', 'imageUrl': ''},
+        {'asin': 'B0GYS14N76', 'title': 'Label failed item', 'imageUrl': ''},
+    ]
+    seed = {
+        'runs': {FAILED_RUN_ID: _run_row(FAILED_RUN_ID, FAILED_TASK_ID, 'voc', asins, products)},
+        'points': {},
+        'plans': {},
+        'vocPoll': 0,
+        'rpcCalls': [],
+        'reuseTasks': [],
+        'tasks': {
+            FAILED_TASK_ID: {
+                'id': FAILED_TASK_ID,
+                'asins': 'B0GYS14N76+B0H56HW5K2',
+                'status': '失败',
+                'execution_phase': '标注',
+                'collected_count': 100,
+                'annotated_count': 99,
+                'report_path': None,
+                'failure_reason': '标注连续两次失败，等待核对：标签格式不符合维度约束：评论 99 / 产品使用对象，最多5个，每个2–8字',
+                'sample_summary': {
+                    'total': 100,
+                    'perAsin': [
+                        {'requestedAsin': 'B0GYS14N76', 'count': 100, 'reviewIndices': list(range(1, 101))},
+                        {'requestedAsin': 'B0H56HW5K2', 'count': 0, 'stopReason': '接口不足一页'},
+                    ],
+                },
+                'reviews_per_asin': 100,
+            }
+        },
+    }
+    page = await new_page(browser, catalog_delay=0.0, seed_db=seed)
+    only = 'http://127.0.0.1:8777/product-upgrade/?live=1&run=' + FAILED_RUN_ID
+    await page.goto(only, wait_until='domcontentloaded', timeout=60000)
+    await page.wait_for_selector('body.live-ready', timeout=20000)
+    await page.wait_for_selector('#view-voc:not([hidden])', timeout=20000)
+    await page.wait_for_timeout(400)
+    text = await page.locator('#view-voc').inner_text()
+    rows = await page.locator('#task-asins li').all_inner_texts()
+    hits = visible_text_ok(text)
+    await shot(page, 'live-e2e-17-terminal-no-report.png')
+    blamed = any('B0GYS14N76' in r and '失败' in r for r in rows)
+    not_fake_report = not any('已出报告' in r for r in rows)
+    zero_flag = 'B0H56HW5K2' in text and '0 条' in text
+    record(
+        'partial_failure_terminal_no_report',
+        await page.locator('#view-results:not([hidden])').count() == 0
+        and '任务失败' in text
+        and '评论 99' in text
+        and blamed
+        and not_fake_report
+        and zero_flag
+        and 'B0GYS14N76 · B0GYS14N76' not in text
+        and page._catalog_hits == 0
+        and not hits,
+        url=page.url, rows=rows, head=text[:500], catalog_hits=page._catalog_hits, hits=hits,
+    )
+    await page._e2e_ctx.close()
+
+
+async def reload_restore_snapshot_and_live_stage(browser):
+    asins = ['B0H3TCQ2N2', 'B0H56HW5K2']
+    products = [
+        {'asin': 'B0H3TCQ2N2', 'title': 'Stained Glass Suncatcher B', 'imageUrl': ''},
+        {'asin': 'B0H56HW5K2', 'title': 'Stained Glass Suncatcher A', 'imageUrl': ''},
+    ]
+    seed = {
+        'runs': {VOC_RUN_ID: _run_row(VOC_RUN_ID, VOC_TASK_ID, 'voc', list(reversed(asins)), products)},
+        'points': {},
+        'plans': {},
+        'vocPoll': 0,
+        'rpcCalls': [],
+        'reuseTasks': [],
+        'tasks': {
+            VOC_TASK_ID: {
+                'id': VOC_TASK_ID,
+                'asins': 'B0H3TCQ2N2+B0H56HW5K2',
+                'status': '抓评论',
+                'execution_phase': '采集',
+                'collected_count': 200,
+                'annotated_count': 0,
+                'report_path': None,
+                'reviews_per_asin': 100,
+            }
+        },
+    }
+    page = await new_page(browser, catalog_delay=0.0, seed_db=seed)
+    only = 'http://127.0.0.1:8777/product-upgrade/?live=1&run=' + VOC_RUN_ID
+    await page.goto(only, wait_until='domcontentloaded', timeout=60000)
+    await page.wait_for_selector('body.live-ready', timeout=20000)
+    await page.wait_for_selector('#view-voc:not([hidden])', timeout=20000)
+    title = await page.locator('#lane-title').inner_text()
+    meta = await page.locator('#lane-meta').inner_text()
+    progress = await page.locator('#task-progress-text').inner_text()
+    current = (await page.locator('#task-steps .step-pill.current').first.inner_text()).strip()
+    bar = await page.locator('#task-bar').evaluate('el => el.style.width')
+    rows = await page.locator('#task-asins li').all_inner_texts()
+    text = await page.locator('#view-voc').inner_text()
+    hits = visible_text_ok(await body_text(page))
+    await shot(page, 'live-e2e-18-reload-snapshot-live-stage.png')
+    record(
+        'reload_restore_snapshot_and_live_stage',
+        '彩色玻璃拼图阳光捕捉器' in title
+        and '新兴赛道' in meta and '流量达标' in meta and '黑马' in meta
+        and ('1,520' in meta or '1520' in meta)
+        and current == '抓评论'
+        and '当前阶段：抓评论' in progress
+        and '排队中' not in progress
+        and bar != '62%'
+        and rows and rows[0].startswith('B0H3TCQ2N2')
+        and 'Stained Glass Suncatcher B' in rows[0]
+        and 'B0H3TCQ2N2 · B0H3TCQ2N2' not in text
+        and page._catalog_hits == 0
+        and not hits,
+        title=title, meta=meta, progress=progress, current=current, bar=bar, rows=rows,
+        catalog_hits=page._catalog_hits, hits=hits,
+    )
+    await page._e2e_ctx.close()
+
+
 async def main():
     grep_issues = grep_live_paths()
     record('grep_no_ungarded_shili_in_live_paths', not grep_issues, issues=grep_issues)
@@ -564,6 +788,9 @@ async def main():
         await run_all_reused(page)
         await run_mixed(browser)
         await run_only_url(browser)
+        await partial_failure_aggregates(browser)
+        await partial_failure_terminal_when_no_report(browser)
+        await reload_restore_snapshot_and_live_stage(browser)
         await browser.close()
 
     report = {

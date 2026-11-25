@@ -54,11 +54,11 @@
     if (n <= 0) {
       t.status = '排队中'; t.execution_phase = '排队中'; t.collected_count = 0; t.annotated_count = 0;
     } else if (n === 1) {
-      t.status = '抓评论'; t.execution_phase = '抓评论'; t.collected_count = 20; t.annotated_count = 0;
+      t.status = '抓评论'; t.execution_phase = '采集'; t.collected_count = 20; t.annotated_count = 0;
     } else if (n === 2) {
-      t.status = '标注中'; t.execution_phase = '标注中'; t.collected_count = 80; t.annotated_count = 40;
+      t.status = '标注中'; t.execution_phase = '标注'; t.collected_count = 80; t.annotated_count = 40;
     } else if (n === 3) {
-      t.status = '生成报告'; t.execution_phase = '生成报告'; t.collected_count = 100; t.annotated_count = 90;
+      t.status = '生成报告'; t.execution_phase = '归集'; t.collected_count = 100; t.annotated_count = 90;
     } else {
       t.status = '完成';
       t.execution_phase = '完成';
@@ -95,7 +95,9 @@
         if (table === 'voc_tasks') {
           if (state.filters.id) {
             let row = null;
-            if (state.filters.id === MIXED_TASK_ID || state.filters.id === (db.mixedTask && db.mixedTask.id)) {
+            if (db.tasks && db.tasks[state.filters.id]) {
+              row = db.tasks[state.filters.id];
+            } else if (state.filters.id === MIXED_TASK_ID || state.filters.id === (db.mixedTask && db.mixedTask.id)) {
               row = mixedSnapshot(db);
               db.vocPoll = (db.vocPoll || 0) + 1;
               saveDB(db);
@@ -159,6 +161,12 @@
           }
           return { data: db.plans[runId] || [], error: null };
         }
+        if (table === 'voc_report_versions') {
+          const taskId = state.filters.task_id;
+          const rows = db.reportVersions || [];
+          const data = taskId ? rows.filter((v) => v.task_id === taskId) : rows;
+          return { data: state.single ? (data[0] || null) : data, error: null };
+        }
         return { data: state.single ? null : [], error: null };
       } catch (err) {
         return { data: null, error: { message: String(err) } };
@@ -170,6 +178,7 @@
   const reports = {
     'reports/d193603b-reuse-0001.html': '<html><script id="report-data" type="application/json">{"annotations":[{"未满足需求":["挂钩不稳","玻璃边角锋利"]}],"journey":{"productActions":[]}}</script></html>',
     'reports/task-mixed-e2e-0001.html': '<html><script id="report-data" type="application/json">{"annotations":[{"未满足需求":["挂钩不稳","吸盘掉落"]}],"journey":{"productActions":[]}}</script></html>',
+    'reports/task-partial-e2e-0001.html': '<html><script id="report-data" type="application/json">{"annotations":[{"未满足需求":["挂钩不稳","边角锋利"]}],"journey":{"productActions":[]}}</script></html>',
   };
 
   window.open = function (url) {

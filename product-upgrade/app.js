@@ -266,49 +266,111 @@
     return task && (task.status === '失败' || task.stage === '失败');
   }
 
+  function asinTitle(p) {
+    const title = (p && p.title) ? String(p.title).trim() : '';
+    if (!title || title.toUpperCase() === String(p.asin || '').toUpperCase()) return `<strong>${esc(p.asin)}</strong>`;
+    const short = title.slice(0, 42) + (title.length > 42 ? '…' : '');
+    return `<strong>${esc(p.asin)}</strong> · ${esc(short)}`;
+  }
+
+  function currentOutcome() {
+    const task = DATA.vocTask || {};
+    const list = demoSelectionForStages();
+    const live = task.live || {
+      id: task.reportTaskId || task.id,
+      asins: task.asins || list.map((p) => p.asin).join('+'),
+      status: task.status,
+      execution_phase: task.execution_phase || task.stage,
+      collected_count: task.collected,
+      annotated_count: task.annotated,
+      report_path: task.reportPath || task.report_path,
+      failed_asins: task.failed,
+      failure_reason: task.failure_reason,
+      sample_summary: task.sample_summary,
+      reviews_per_asin: DATA.reviewsPerAsin || 100,
+    };
+    if (!liveMode || !Live || !Live.taskOutcome) {
+      const failed = task.failed || [];
+      const failSet = new Set(failed.map((f) => f.asin));
+      return {
+        stage: task.status === '失败' ? '失败' : (task.status && task.status !== 'voc' ? task.status : task.stage),
+        terminal: task.status === '失败' || task.stage === '失败',
+        aggregate: false,
+        failed,
+        okAsins: list.filter((p) => !failSet.has(p.asin)).map((p) => p.asin),
+        reports: [],
+        notice: '',
+      };
+    }
+    return Live.taskOutcome(live, {
+      selected: list.map((p) => p.asin),
+      reusedTasks: task.reusedReports || reusedTasksForAggregate(live.id ? [live.id] : []),
+      versions: task.reportVersions || [],
+    });
+  }
+
   function renderVoc(done) {
     const task = DATA.vocTask;
     const list = demoSelectionForStages();
-    const failedMap = Object.fromEntries((task.failed || []).map((f) => [f.asin, f.reason]));
+    const outcome = currentOutcome();
+    const failedMap = Object.fromEntries((outcome.failed || []).map((f) => [f.asin, f.reason]));
     const flags = list.filter((p) => failedMap[p.asin]).map((p) => ({ ...p, reason: failedMap[p.asin] }));
-    const ok = list.filter((p) => !failedMap[p.asin]);
-    const failedWhole = (task.status === '失败') || (done && stageIsFail(task));
-    const stage = failedWhole ? '失败' : (done ? '完成' : (task.status && task.status !== 'voc' ? task.status : task.stage));
+    const okSet = new Set(outcome.okAsins || []);
+    const terminal = !!outcome.terminal;
+    const completed = !!(done && !terminal && (task.status === '完成' || okSet.size));
+    const stage = terminal ? '失败' : (completed ? '完成' : ((Live && Live.stagePill && (task.live || liveMode)) ? (outcome.stage || Live.stagePill(task.live || task)) : (task.status && task.status !== 'voc' ? task.status : task.stage)));
     const stages = task.stages.includes('失败') ? task.stages : task.stages.concat(['失败']);
     $('task-name').textContent = (task.name || '产品升级任务') + (liveMode ? '' : ' · 示例');
     $('task-steps').innerHTML = stages.map((s) => {
-      if (s === '失败' && !failedWhole) return '';
-      const cls = s === '失败' && failedWhole ? 'current failed' : s === '完成' && !done ? '' : s === stage ? 'current' : stages.indexOf(s) < stages.indexOf(stage) || (done && s !== '失败') ? 'done' : '';
+      if (s === '失败' && !terminal) return '';
+      const cls = s === '失败' && terminal ? 'current failed' : s === '完成' && !completed ? '' : s === stage ? 'current' : stages.indexOf(s) < stages.indexOf(stage) || (completed && s !== '失败') ? 'done' : '';
       return `<span class="step-pill ${cls}">${esc(s)}</span>`;
     }).join('');
-    const pct = done || failedWhole ? 100 : 62;
+    const pct = (completed || terminal)
+      ? 100
+      : ((Live && Live.progressPct)
+        ? Live.progressPct(task.live || { status: stage, execution_phase: task.execution_phase, collected_count: task.collected, annotated_count: task.annotated, reviews_per_asin: DATA.reviewsPerAsin || 100, asins: task.asins || list.map((p) => p.asin).join('+') })
+        : 62);
     $('task-bar').style.width = pct + '%';
-    $('task-progress-text').textContent = failedWhole
-      ? (`任务失败：${esc(task.failure_reason || (task.failed && task.failed[0] && task.failed[0].reason) || '请查看失败原因后重试')}。`)
-      : done
+    const reason = task.failure_reason || (outcome.failed && outcome.failed[0] && outcome.failed[0].reason) || '请查看失败原因后重试';
+    $('task-progress-text').textContent = terminal
+      ? (`任务失败：${reason}。`)
+      : completed
         ? (liveMode
-          ? `已完成。成功 ${ok.length} 个商品` + (flags.length ? `，失败 ${flags.length} 个已跳过` : '') + '，可打开报告。'
-          : `已完成。实际采集示例 ${ok.length * 100} 条（失败已跳过），可打开示例报告。`)
+          ? `已完成。成功 ${okSet.size || (list.length - flags.length)} 个商品` + (flags.length ? `，失败 ${flags.length} 个已跳过` : '') + '，可打开报告。'
+          : `已完成。实际采集示例 ${(okSet.size || list.length) * 100} 条（失败已跳过），可打开示例报告。`)
         : (liveMode
           ? `当前阶段：${stage}。已采集 ${task.collected || 0} 条，已标注 ${task.annotated || 0} 条。`
           : `当前阶段：${stage}。已采集 ${task.collected} / ${list.length * 100} 条，已标注 ${task.annotated} 条（示例数字）。`);
+    if (outcome.notice && !terminal) {
+      $('task-progress-text').textContent = outcome.notice + (completed ? '' : '。' + $('task-progress-text').textContent);
+    }
     $('task-asins').innerHTML = list.map((p) => {
       const fail = failedMap[p.asin];
       const reused = p.reused;
-      const status = fail ? `<span class="badge fail">失败 · 已跳过</span>` : done ? `<span class="badge pass">已出报告</span>` : reused ? `<span class="badge warn">复用中</span>` : `<span class="badge muted">分析中</span>`;
-      return `<li><span><strong>${esc(p.asin)}</strong> · ${esc((p.title || '').slice(0, 42))}${p.title && p.title.length > 42 ? '…' : ''}</span>${status}</li>`;
+      const hasReport = okSet.has(p.asin) && (completed || !!(task.reportPath || task.report_path));
+      const status = fail
+        ? `<span class="badge fail">失败 · 已跳过</span>`
+        : (completed || hasReport)
+          ? `<span class="badge pass">已出报告</span>`
+          : reused ? `<span class="badge warn">复用中</span>` : `<span class="badge muted">${terminal ? '未完成' : '分析中'}</span>`;
+      return `<li><span>${asinTitle(p)}</span>${status}</li>`;
     }).join('');
     $('task-flags').innerHTML = flags.map((f) => `<li>${esc(f.asin)} · ${esc(f.reason)}</li>`).join('');
     const open = $('open-report-voc');
-    open.hidden = !done;
+    open.hidden = !(completed || (terminal && (task.reportPath || task.report_path)));
   }
 
   function renderResultsTask() {
     const list = demoSelectionForStages();
-    const failed = (DATA.vocTask.failed || []).filter((f) => list.some((p) => p.asin === f.asin));
+    const outcome = currentOutcome();
+    const failed = (outcome.failed || DATA.vocTask.failed || []).filter((f) => list.some((p) => p.asin === f.asin));
+    const okCount = (outcome.okAsins && outcome.okAsins.length) ? outcome.okAsins.length : Math.max(0, list.length - failed.length);
+    const notice = outcome.notice ? `<p class="msg">${esc(outcome.notice)}</p>` : '';
     $('results-task').innerHTML = `
       <div class="steps"><span class="step-pill done">排队中</span><span class="step-pill done">抓评论</span><span class="step-pill done">标注中</span><span class="step-pill done">生成报告</span><span class="step-pill current">完成</span></div>
-      <p>${liveMode ? '任务已完成' : '示例任务已完成'}。成功 ${list.length - failed.length} 个商品，失败 ${failed.length} 个已跳过。</p>
+      <p>${liveMode ? '任务已完成' : '示例任务已完成'}。成功 ${okCount} 个商品，失败 ${failed.length} 个已跳过。</p>
+      ${notice}
       ${failed.map((f) => `<p class="hint" style="color:var(--fail)">${esc(f.asin)} · ${esc(f.reason)}</p>`).join('')}`;
   }
 
@@ -891,16 +953,20 @@
     try {
       $('send-voc').disabled = true;
       setVocNotice('正在提交 VOC 任务（不会重复送已标「复用」且可跳过的商品）…');
-      const all = [...selected];
+      const picked = selectedProducts();
+      const all = picked.map((p) => p.asin);
       const fresh = all.filter((a) => !reuseByAsin[a]);
       const reused = all.filter((a) => reuseByAsin[a]);
       const keyword = DATA.lane.keyword;
       const userId = session.user.id;
       const reusedIds = [...new Set(reused.map((a) => reuseByAsin[a] && (reuseByAsin[a].taskId || reuseByAsin[a].task_id)).filter(Boolean).map(String))];
+      const snapshot = Live.runSnapshot ? Live.runSnapshot(DATA.lane, picked, all) : null;
       const run = await Live.saveRun(supabaseClient, {
         user_id: userId, keyword, market: DATA.lane.market || 'US',
-        lane_id: searchParams().get('lane') || null, asins: all, status: fresh.length ? 'voc' : 'aggregating',
+        lane_id: searchParams().get('lane') || DATA.lane.id || null, asins: all, status: fresh.length ? 'voc' : 'aggregating',
         voc_task_ids: reusedIds,
+        snapshot: snapshot,
+        failed_asins: [],
       });
       liveRunId = run.id;
       DATA.vocTask = blankVocTask('产品升级·' + keyword);
@@ -938,29 +1004,70 @@
     return tasks;
   }
 
+  function applyVocTask(task) {
+    if (!task) return;
+    DATA.vocTask.live = task;
+    DATA.vocTask.execution_phase = task.execution_phase;
+    DATA.vocTask.failure_reason = task.failure_reason || DATA.vocTask.failure_reason;
+    DATA.vocTask.sample_summary = task.sample_summary || DATA.vocTask.sample_summary;
+    DATA.vocTask.asins = task.asins || DATA.vocTask.asins;
+    if (task.collected_count != null) DATA.vocTask.collected = task.collected_count;
+    if (task.annotated_count != null) DATA.vocTask.annotated = task.annotated_count;
+    if (task.report_path) DATA.vocTask.reportPath = task.report_path;
+    if (task.id) DATA.vocTask.reportTaskId = task.id;
+    const mapped = (Live && Live.stagePill) ? Live.stagePill(task) : (task.status || task.execution_phase || '排队中');
+    DATA.vocTask.status = mapped;
+    DATA.vocTask.stage = mapped;
+  }
+
+  async function resolveVocOutcome(task) {
+    applyVocTask(task);
+    if (task && (task.status === '失败' || task.status === '完成') && Live.fetchReportVersions && supabaseClient) {
+      try {
+        DATA.vocTask.reportVersions = await Live.fetchReportVersions(supabaseClient, task.id);
+      } catch (_) {
+        DATA.vocTask.reportVersions = DATA.vocTask.reportVersions || [];
+      }
+    }
+    const outcome = currentOutcome();
+    DATA.vocTask.failed = outcome.failed || [];
+    return outcome;
+  }
+
+  async function finishVocOutcome(outcome, task) {
+    if (outcome.aggregate && outcome.reports && outcome.reports.length) {
+      if (outcome.notice) setVocNotice(outcome.notice);
+      if (liveRunId) {
+        try { await Live.updateRun(supabaseClient, liveRunId, { status: 'aggregating', failed_asins: outcome.failed || [] }); } catch (_) {}
+      }
+      const extras = task ? reusedTasksForAggregate([task.id]) : [];
+      const seen = new Set(outcome.reports.map((r) => r.report_path || r.reportPath));
+      const merged = outcome.reports.slice();
+      for (const t of extras) {
+        const path = t.report_path || t.reportPath;
+        if (path && !seen.has(path)) { seen.add(path); merged.push(t); }
+      }
+      await aggregateFromReports(merged);
+      return true;
+    }
+    if (outcome.terminal) {
+      if (liveRunId) {
+        try { await Live.updateRun(supabaseClient, liveRunId, { status: 'failed', failed_asins: outcome.failed || [] }); } catch (_) {}
+      }
+      return true;
+    }
+    return false;
+  }
+
   async function pollVocTask(taskId) {
     const interval = Number(window.__PU_POLL_MS) > 0 ? Number(window.__PU_POLL_MS) : 4000;
     for (let i = 0; i < 180; i++) {
       try {
         const task = await Live.fetchTask(supabaseClient, taskId);
         if (task) {
-          DATA.vocTask.status = task.status === '失败' ? '失败' : (task.execution_phase || task.status || '排队中');
-          DATA.vocTask.stage = DATA.vocTask.status;
-          if (task.collected_count != null) DATA.vocTask.collected = task.collected_count;
-          if (task.annotated_count != null) DATA.vocTask.annotated = task.annotated_count;
-          if (Array.isArray(task.failed_asins) && task.failed_asins.length) {
-            DATA.vocTask.failed = task.failed_asins;
-          } else if (task.failure_reason) {
-            DATA.vocTask.failed = [{ asin: (selectedProducts()[0] || {}).asin || '', reason: task.failure_reason }];
-          }
-          if (task.report_path) DATA.vocTask.reportPath = task.report_path;
-          if (task.id) DATA.vocTask.reportTaskId = task.id;
-          if (currentView() === 'voc') renderVoc(DATA.vocTask.status === '完成' || DATA.vocTask.status === '失败');
-          if (task.status === '完成' && task.report_path) {
-            await aggregateFromReports([task].concat(reusedTasksForAggregate([task.id, taskId])));
-            return;
-          }
-          if (task.status === '失败') return;
+          const outcome = await resolveVocOutcome(task);
+          if (currentView() === 'voc') renderVoc(outcome.terminal || task.status === '完成' || task.status === '失败');
+          if (await finishVocOutcome(outcome, task)) return;
         }
       } catch (_) {}
       await new Promise((r) => setTimeout(r, interval));
@@ -1095,22 +1202,36 @@
     }
     const run = packed.run;
     liveRunId = run.id;
+    const snap = (Live && Live.fromSnapshot) ? Live.fromSnapshot(run.snapshot) : (run.snapshot || null);
+    if (snap && snap.lane) {
+      DATA.lane = Object.assign({}, DATA.lane, snap.lane);
+    }
     if (run.keyword) DATA.lane.keyword = run.keyword;
     if (run.market) DATA.lane.market = run.market;
     if (run.lane_id) DATA.lane.id = run.lane_id;
     if (!Array.isArray(DATA.lane.tags)) DATA.lane.tags = [];
-    renderLane();
-    selected.clear();
-    const asins = run.asins || [];
-    for (const a of asins) {
-      if (!products.some((p) => p.asin === a)) {
-        products.unshift({
-          asin: a, title: a, price: null, imageUrl: '', ratingCount: null, starRating: null,
-          firstAvailableDate: null, fromLane: false, reused: false, manual: true,
-        });
-      }
-      selected.add(a);
+    const snapProducts = (snap && Array.isArray(snap.products)) ? snap.products : [];
+    const asins = (snapProducts.length ? snapProducts.map((p) => p.asin) : (run.asins || [])).map((a) => String(a).toUpperCase());
+    const byAsin = {};
+    for (const p of products) byAsin[String(p.asin).toUpperCase()] = p;
+    for (const p of snapProducts) {
+      const cur = byAsin[p.asin] || {};
+      byAsin[p.asin] = Object.assign({}, cur, p, { title: p.title || cur.title || '', imageUrl: p.imageUrl || cur.imageUrl || '' });
     }
+    const ordered = [];
+    const seen = new Set();
+    for (const a of asins) {
+      if (seen.has(a)) continue;
+      seen.add(a);
+      ordered.push(byAsin[a] || {
+        asin: a, title: '', price: null, imageUrl: '', ratingCount: null, starRating: null,
+        firstAvailableDate: null, fromLane: false, reused: false, manual: true,
+      });
+    }
+    products.splice(0, products.length, ...ordered);
+    selected.clear();
+    for (const a of asins) selected.add(a);
+    renderLane();
     try { await refreshReuse(asins); } catch (_) {}
     DATA.vocTask = blankVocTask('产品升级·' + (run.keyword || DATA.lane.keyword || ''));
     DATA.vocTask.failed = run.failed_asins || [];
@@ -1122,9 +1243,7 @@
         const task = await Live.fetchTask(supabaseClient, id);
         if (task) {
           tasks.push(task);
-          if (task.report_path) DATA.vocTask.reportPath = task.report_path;
-          if (task.id) DATA.vocTask.reportTaskId = task.id;
-          if (Array.isArray(task.failed_asins) && task.failed_asins.length) DATA.vocTask.failed = task.failed_asins;
+          applyVocTask(task);
         }
       } catch (_) {}
     }
@@ -1158,11 +1277,39 @@
       return;
     }
 
-    if (run.status === 'voc') {
-      DATA.vocTask.status = '排队中';
-      DATA.vocTask.stage = '排队中';
+    if (run.status === 'voc' || run.status === 'failed') {
+      const latestTask = tasks[tasks.length - 1] || null;
+      let outcome = { inFlight: true, aggregate: false, terminal: false };
+      if (latestTask) {
+        outcome = await resolveVocOutcome(latestTask);
+      } else if (ids.length) {
+        try {
+          const task = await Live.fetchTask(supabaseClient, ids[ids.length - 1]);
+          if (task) outcome = await resolveVocOutcome(task);
+        } catch (_) {}
+      }
+      if (outcome.aggregate) {
+        DATA.vocTask.status = '生成报告';
+        DATA.vocTask.stage = '生成报告';
+        commitRestore('voc');
+        if (outcome.notice) setVocNotice(outcome.notice);
+        else setVocNotice('正在根据已有报告汇总…');
+        await finishVocOutcome(outcome, latestTask);
+        return;
+      }
+      if (outcome.terminal || run.status === 'failed') {
+        DATA.vocTask.status = '失败';
+        DATA.vocTask.stage = '失败';
+        commitRestore('voc');
+        renderVoc(true);
+        if (liveRunId && run.status !== 'failed') {
+          try { await Live.updateRun(supabaseClient, liveRunId, { status: 'failed', failed_asins: outcome.failed || [] }); } catch (_) {}
+        }
+        return;
+      }
+      // In-progress: show the live VOC stage immediately, never a stale 排队中.
       commitRestore('voc');
-      const latest = ids[ids.length - 1];
+      const latest = (latestTask && latestTask.id) || ids[ids.length - 1];
       if (latest) await pollVocTask(latest);
       return;
     }
