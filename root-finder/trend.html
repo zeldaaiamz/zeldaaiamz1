@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f6f7f4">
+  <title>赛道流量趋势 · Root Finder</title>
+  <link rel="stylesheet" href="history.css?v=trend-1">
+  <link rel="stylesheet" href="page-tabs.css?v=trend-1">
+  <link rel="stylesheet" href="trend.css?v=trend-1">
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <div class="brand"><div class="mark">↗</div><span>ROOT FINDER <span style="color:#91a197;font-weight:500">/ 选品雷达</span></span></div>
+      <nav class="page-tabs" aria-label="选赛道分页"><a href="./">选赛道</a><a href="library.html">赛道库</a><a href="trend.html" aria-current="page">赛道流量趋势</a></nav>
+      <a class="small-button" href="favorites.html">♡ 潜力单品</a>
+    </header>
+    <div class="trend-wrap">
+      <section class="trend-hero">
+        <p class="eyebrow">AMAZON US · 周更</p>
+        <h1>赛道流量趋势</h1>
+        <p>同时满足：近 4 周搜索量均值比前 4 周至少高 10%，且自然流量前 20 里上架不超过 180 天的链接不少于 3 个、并不低于 4 周前。缺数据的词直接排除。监控池来自选赛道赛道库。</p>
+      </section>
+      <div id="trendStatus" class="trend-stats" role="status">正在读取本周快照…</div>
+      <p id="trendError" hidden></p>
+      <div class="trend-toolbar">
+        <input id="trendQ" type="search" placeholder="筛选关键词" aria-label="筛选关键词">
+        <p id="trendCount" class="trend-meta"></p>
+      </div>
+      <div id="trendList"></div>
+      <div id="trendEmpty" class="trend-empty" hidden>本周没有同时满足两条规则的赛道。</div>
+    </div>
+  </main>
+  <script src="../assets/vendor/supabase.js"></script>
+  <script src="../assets/config.js"></script>
+  <script src="workspace-session.js?v=sso-3"></script>
+  <script src="api-config.js"></script>
+  <script src="api-fetch.js?v=timeout-1"></script>
+  <script src="trend.js?v=trend-1"></script>
+</body>
+</html>

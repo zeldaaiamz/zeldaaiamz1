@@ -1,0 +1,31 @@
+/* 选赛道 / 赛道库 / 赛道流量趋势 顶栏 Tab；specificity 高于 library.css 的 nav 列布局 */
+nav.page-tabs{
+  display:flex;
+  flex-direction:row;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:8px;
+  margin:0;
+}
+nav.page-tabs a{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  text-decoration:none;
+  border:1px solid #dce3dc;
+  background:#fff;
+  color:#244b3d;
+  border-radius:8px;
+  padding:9px 13px;
+  font:inherit;
+  white-space:nowrap;
+}
+nav.page-tabs a[aria-current="page"]{
+  background:#244b3d;
+  color:#fff;
+  border-color:#244b3d;
+}
+.topbar nav.page-tabs{margin-right:auto}
+@media(max-width:700px){
+  nav.page-tabs{width:100%}
+}
