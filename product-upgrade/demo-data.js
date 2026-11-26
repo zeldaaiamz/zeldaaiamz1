@@ -1,5 +1,8 @@
 window.PRODUCT_UPGRADE_DEMO = {
   "exampleNotice": "示例数据，仅供看布局",
+  "reportDialogTitle": "示例 VOC 报告",
+  "reportDialogLead": "本原型不跳转、不读取真实报告文件。",
+  "reportDialogMeta": "任务编号：demo-task-suncatcher · 站点 US · 含变体评论 · 每 ASIN 目标 100 条",
   "lane": {
     "id": "2e14d6a36a08021128a6f819110444ed",
     "keyword": "stain glass puzzle suncatcher",

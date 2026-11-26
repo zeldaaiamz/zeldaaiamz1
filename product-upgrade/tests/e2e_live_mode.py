@@ -118,6 +118,7 @@ async def attach_routes(page, catalog_delay=0.0, seed_db=None):
         )
 
     async def aggregate(route):
+        page._aggregate_hits = getattr(page, '_aggregate_hits', 0) + 1
         await asyncio.sleep(0.25)
         payload = {}
         raw = route.request.post_data
@@ -432,6 +433,34 @@ async def run_mixed(browser):
         phases_ok and no_demo_nums and failed_ok and '挂钩不稳' in results_text and submitted and 'run=' in url and not hits,
         seen=seen, url=url, rpc=submitted, hits=hits, failed_ok=failed_ok,
     )
+    results_card = await page.locator('#results-task').inner_text()
+    results_html = await page.locator('#results-task').inner_html()
+    degraded_hidden = await page.locator('#aggregate-degraded').is_hidden()
+    body_html = await page.evaluate('() => document.body.innerHTML')
+    # Strip script tags so app.js source is not counted as rendered copy.
+    import re as _re
+    rendered = _re.sub(r'<script\b[^>]*>[\s\S]*?</script>', '', body_html, flags=_re.I)
+    record(
+        'mixed_auto_aggregates_on_complete',
+        getattr(page, '_aggregate_hits', 0) >= 1 and '挂钩不稳' in results_text and await page.locator('#view-results:not([hidden]) #points .point').count() > 0,
+        aggregate_hits=getattr(page, '_aggregate_hits', 0),
+    )
+    record(
+        'results_shows_voc_task_id',
+        'task-mixed-e2e-0001' in results_card and 'voc/report/' in results_html and 'task-mixed-e2e-0001' in results_html,
+        card=results_card[:400],
+    )
+    record(
+        'results_shows_per_asin_badges',
+        '已出报告' in results_card and 'B0FRESH01AA' in results_card and 'B0FAIL0001' in results_card and ('未收录' in results_card or '失败' in results_card),
+        card=results_card[:500],
+    )
+    record(
+        'live_results_hides_fallback_and_demo_copy',
+        degraded_hidden and 'AI 汇总失败' not in results_text and '示例' not in results_text and '示例' not in rendered,
+        degraded_hidden=degraded_hidden,
+        leftover=[s for s in ('示例', 'AI 汇总失败') if s in rendered or s in results_text],
+    )
     record(
         'stage_pills_map_backend_phases',
         pill_collect and pill_label and bar_moves,
@@ -490,7 +519,8 @@ async def run_mixed(browser):
     record(
         'mixed_reload_restores',
         'run=' in page.url and page.url.split('run=')[-1][:8] in url_before and '挂钩不稳' in text
-        and '窗框容易刮花' in text and 'B0FAIL0001' in text and not hits,
+        and '窗框容易刮花' in text and 'B0FAIL0001' in text and 'task-mixed-e2e-0001' in text
+        and '已出报告' in text and not hits,
         url=page.url, hits=hits,
     )
     await page._e2e_ctx.close()

@@ -132,6 +132,12 @@
     DATA.plans = copy.plans || [];
     DATA.planAlternates = copy.planAlternates || [];
     DATA.vocTask = copy.vocTask || blankVocTask(copy.lane && copy.lane.translation);
+    const dlgTitle = $('report-dialog-title');
+    if (dlgTitle) dlgTitle.textContent = copy.reportDialogTitle || dlgTitle.textContent;
+    const dlgLead = $('report-dialog-lead');
+    if (dlgLead) dlgLead.textContent = copy.reportDialogLead || dlgLead.textContent;
+    const dlgMeta = $('report-dialog-meta');
+    if (dlgMeta) dlgMeta.textContent = copy.reportDialogMeta || dlgMeta.textContent;
     DATA.reviewsPerAsin = copy.reviewsPerAsin || 100;
     DATA.costPerNewAsin = copy.costPerNewAsin || [0.543, 0.586];
     products.splice(0, products.length, ...(copy.products || []).map((p) => ({ ...p })));
@@ -324,6 +330,54 @@
     });
   }
 
+  function vocTaskIdOf(task) {
+    return String((task && (task.reportTaskId || task.id || (task.live && task.live.id))) || '').trim();
+  }
+
+  function vocTaskHref(task) {
+    const tid = vocTaskIdOf(task);
+    if (!tid) return '';
+    return (task.reportPath || task.report_path)
+      ? '../voc/report/?task=' + encodeURIComponent(tid)
+      : '../voc/?task=' + encodeURIComponent(tid);
+  }
+
+  function vocTaskIdHtml(task) {
+    const tid = vocTaskIdOf(task);
+    if (!tid) return '';
+    return 'VOC 任务 <a href="' + vocTaskHref(task) + '" target="_blank" rel="noopener">' + esc(tid) + '</a>';
+  }
+
+  function failStatusBadge(reason) {
+    if (reason && /0\s*条|接口不足一页/.test(reason)) return '<span class="badge fail">0 条</span>';
+    return '<span class="badge fail">失败 · 已跳过</span>';
+  }
+
+  function passStatusBadge(task, asin) {
+    const skipped = task && task.sample_summary && task.sample_summary.skipped && task.sample_summary.skipped.byAsin
+      && task.sample_summary.skipped.byAsin[asin] && task.sample_summary.skipped.byAsin[asin].skipped;
+    return '<span class="badge pass">已出报告' + (skipped ? ' · 跳过 ' + skipped + ' 条' : '') + '</span>';
+  }
+
+  function asinStatusListHtml(list, outcome, task, done) {
+    const failedMap = Object.fromEntries((outcome.failed || []).map((f) => [f.asin, f.reason]));
+    const okSet = new Set(outcome.okAsins || []);
+    const terminal = !!outcome.terminal;
+    const completed = !!(done && !terminal && (task.status === '完成' || okSet.size));
+    const items = list.map((p) => {
+      const fail = failedMap[p.asin];
+      const hasReport = okSet.has(p.asin) && (completed || !!(task.reportPath || task.report_path));
+      const status = fail
+        ? failStatusBadge(fail)
+        : (completed || hasReport)
+          ? passStatusBadge(task, p.asin)
+          : p.reused ? '<span class="badge warn">复用中</span>' : '<span class="badge muted">' + (terminal ? '未完成' : '分析中') + '</span>';
+      return '<li><span>' + asinTitle(p) + '</span>' + status + '</li>';
+    }).join('');
+    const flags = list.filter((p) => failedMap[p.asin]).map((p) => '<li>' + esc(p.asin) + ' · ' + esc(failedMap[p.asin]) + '</li>').join('');
+    return { items, flags, failedMap, okSet, terminal, completed };
+  }
+
   function renderVoc(done) {
     const task = DATA.vocTask;
     const list = demoSelectionForStages();
@@ -338,17 +392,9 @@
     $('task-name').textContent = (task.name || '产品升级任务') + (liveMode ? '' : ' · 示例');
     const taskIdEl = $('voc-task-id');
     if (taskIdEl) {
-      const tid = String(task.reportTaskId || task.id || (task.live && task.live.id) || '').trim();
-      if (tid) {
-        const href = (task.reportPath || task.report_path)
-          ? '../voc/report/?task=' + encodeURIComponent(tid)
-          : '../voc/?task=' + encodeURIComponent(tid);
-        taskIdEl.innerHTML = 'VOC 任务 <a href="' + href + '" target="_blank" rel="noopener">' + esc(tid) + '</a>';
-        taskIdEl.hidden = false;
-      } else {
-        taskIdEl.textContent = '';
-        taskIdEl.hidden = true;
-      }
+      const html = vocTaskIdHtml(task);
+      taskIdEl.innerHTML = html;
+      taskIdEl.hidden = !html;
     }
     $('task-steps').innerHTML = stages.map((s) => {
       if (s === '失败' && !terminal) return '';
@@ -374,33 +420,32 @@
     if (outcome.notice && !terminal) {
       $('task-progress-text').textContent = outcome.notice + (completed ? '' : '。' + $('task-progress-text').textContent);
     }
-    $('task-asins').innerHTML = list.map((p) => {
-      const fail = failedMap[p.asin];
-      const reused = p.reused;
-      const hasReport = okSet.has(p.asin) && (completed || !!(task.reportPath || task.report_path));
-      const status = fail
-        ? `<span class="badge fail">失败 · 已跳过</span>`
-        : (completed || hasReport)
-          ? `<span class="badge pass">已出报告${(task.sample_summary && task.sample_summary.skipped && task.sample_summary.skipped.byAsin && task.sample_summary.skipped.byAsin[p.asin] && task.sample_summary.skipped.byAsin[p.asin].skipped) ? ' · 跳过 ' + task.sample_summary.skipped.byAsin[p.asin].skipped + ' 条' : ''}</span>`
-          : reused ? `<span class="badge warn">复用中</span>` : `<span class="badge muted">${terminal ? '未完成' : '分析中'}</span>`;
-      return `<li><span>${asinTitle(p)}</span>${status}</li>`;
-    }).join('');
-    $('task-flags').innerHTML = flags.map((f) => `<li>${esc(f.asin)} · ${esc(f.reason)}</li>`).join('');
+    const status = asinStatusListHtml(list, outcome, task, done);
+    $('task-asins').innerHTML = status.items;
+    $('task-flags').innerHTML = status.flags;
     const open = $('open-report-voc');
     open.hidden = !(completed || (terminal && (task.reportPath || task.report_path)));
   }
 
   function renderResultsTask() {
+    const task = DATA.vocTask || {};
     const list = demoSelectionForStages();
     const outcome = currentOutcome();
-    const failed = (outcome.failed || DATA.vocTask.failed || []).filter((f) => list.some((p) => p.asin === f.asin));
+    const status = asinStatusListHtml(list, outcome, task, true);
+    const failed = (outcome.failed || task.failed || []).filter((f) => list.some((p) => p.asin === f.asin));
     const okCount = (outcome.okAsins && outcome.okAsins.length) ? outcome.okAsins.length : Math.max(0, list.length - failed.length);
     const notice = outcome.notice ? `<p class="msg">${esc(outcome.notice)}</p>` : '';
+    const idHtml = vocTaskIdHtml(task);
     $('results-task').innerHTML = `
       <div class="steps"><span class="step-pill done">排队中</span><span class="step-pill done">抓评论</span><span class="step-pill done">标注中</span><span class="step-pill done">生成报告</span><span class="step-pill current">完成</span></div>
+      ${idHtml ? '<p class="hint" id="results-task-id">' + idHtml + '</p>' : ''}
       <p>${liveMode ? '任务已完成' : '示例任务已完成'}。成功 ${okCount} 个商品，失败 ${failed.length} 个已跳过。</p>
       ${notice}
-      ${failed.map((f) => `<p class="hint" style="color:var(--fail)">${esc(f.asin)} · ${esc(f.reason)}</p>`).join('')}`;
+      <details class="results-asins" open>
+        <summary>商品状态（${okCount} 个已出报告${failed.length ? '，' + failed.length + ' 个未出报告' : ''}）</summary>
+        <ul class="asin-status">${status.items}</ul>
+        <ul class="flag-list">${status.flags}</ul>
+      </details>`;
   }
 
   function loadExtra(key, fallback) {
@@ -1206,6 +1251,12 @@
     set('footer-note', '从赛道未满足需求到产品方案');
     const ov = $('open-report-voc'); if (ov) ov.textContent = '打开报告';
     const od = $('open-report-done'); if (od) od.textContent = '打开报告';
+    set('report-dialog-title', 'VOC 报告');
+    set('report-dialog-lead', '将打开已生成的用户洞察报告。');
+    set('report-dialog-meta', '');
+    const demoBanner = $('demo-banner');
+    const bannerLabel = demoBanner && demoBanner.querySelector('span');
+    if (bannerLabel && demoBanner.hidden) bannerLabel.textContent = '';
   }
 
   function markLiveReady() {

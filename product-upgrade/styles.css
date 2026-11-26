@@ -216,3 +216,6 @@ html[data-preview="live"] body:not(.live-ready) .demo-banner{display:none !impor
 .thumb-placeholder{display:grid;place-items:center;height:100%;padding:8px;text-align:center;font-size:11px;line-height:1.4;color:#5a6b62;background:#e8ece6}
 .only-selected{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:700;color:#355a49;margin-left:auto}
 .title .missing-title{color:#7a8a82;font-weight:500}
+
+.results-asins{margin-top:12px}
+.results-asins summary{cursor:pointer;font-size:13px;color:#4d5a55;margin-bottom:6px}
