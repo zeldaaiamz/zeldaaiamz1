@@ -7,6 +7,7 @@ assert.deepStrictEqual(asinsOf({ asins: 'b0h1c51sr2+B0ABCDEF01' }), ['B0H1C51SR2
 assert.strictEqual(isReusableTask({ status: '完成', report_path: 'u/x.html' }), true);
 assert.strictEqual(isReusableTask({ status: '完成' }), false);
 assert.strictEqual(isReusableTask({ status: '标注中', report_path: 'u/x.html' }), false);
+assert.strictEqual(isReusableTask({ status: '失败', collected_count: 600, report_path: null }), false);
 
 {
   const tasks = [

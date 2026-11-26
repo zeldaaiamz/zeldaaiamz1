@@ -50,6 +50,8 @@
   let liveMode = false;
   let liveRunId = null;
   let reuseByAsin = {};
+  let relabelInfo = null;
+  let relabelCandidates = [];
 
   function isDemo() {
     // github.io 上即使带 ?demo=1 也不得跳过登录或假装已接通后台。
@@ -149,7 +151,13 @@
     const reviews = fresh * DATA.reviewsPerAsin;
     const low = fresh * DATA.costPerNewAsin[0];
     const high = fresh * DATA.costPerNewAsin[1];
-    return { n, reused, fresh, reviews, low, high };
+    const freshAsins = [...selected].filter((a) => !(products.find((p) => p.asin === a) || {}).reused);
+    const hit = (fresh && Live && Live.relabelFromTasks)
+      ? Live.relabelFromTasks(relabelCandidates, freshAsins, { count: DATA.reviewsPerAsin || 100, scope: 'include_variants' })
+      : null;
+    relabelInfo = hit;
+    const relabel = hit && Live.relabelCostEstimate ? Live.relabelCostEstimate(hit) : null;
+    return { n, reused, fresh, reviews, low, high, relabel, relabelInfo: hit };
   }
 
   function renderLane() {
@@ -171,11 +179,18 @@
       $('send-voc').disabled = true;
       return;
     }
-    const cost = e.fresh
-      ? `预计新采 ${e.reviews} 条，约 ¥${e.low.toFixed(1)}–${e.high.toFixed(1)}`
-      : '所选商品均可复用历史报告，预计不新扣采集费用';
-    const reuse = e.fresh && e.reused ? `，另有 ${e.reused} 个可复用` : (e.reused && !e.fresh ? '' : '');
-    const ref = e.n === 7 && e.fresh !== 7 ? '。若 7 个全部新采，约 ¥3.8–4.1、共 700 条' : (e.n === 7 && e.fresh === 7 ? '（7 个全部新采）' : '');
+    let cost, reuse = '', ref = '';
+    if (e.relabel && e.relabelInfo) {
+      const r = e.relabel;
+      cost = `已有失败任务可恢复（已采集 ${r.collected} 条），不重新采集。已标注 ${r.annotated || 0} 条可从留底续用，其余约 ${r.remainingReviews} 条继续标注并出报告，预计新扣约 ¥${r.low.toFixed(1)}–${r.high.toFixed(1)}`;
+      ref = e.n === 7 ? '。若改为全部新采，约 ¥3.8–4.1' : '';
+    } else {
+      cost = e.fresh
+        ? `预计新采 ${e.reviews} 条，约 ¥${e.low.toFixed(1)}–${e.high.toFixed(1)}`
+        : '所选商品均可复用历史报告，预计不新扣采集费用';
+      reuse = e.fresh && e.reused ? `，另有 ${e.reused} 个可复用` : (e.reused && !e.fresh ? '' : '');
+      ref = e.n === 7 && e.fresh !== 7 ? '。若 7 个全部新采，约 ¥3.8–4.1、共 700 条' : (e.n === 7 && e.fresh === 7 ? '（7 个全部新采）' : '');
+    }
     $('cost-detail').textContent = cost + reuse + ref;
     $('send-voc').disabled = false;
   }
@@ -321,6 +336,20 @@
     const stage = terminal ? '失败' : (completed ? '完成' : ((Live && Live.stagePill && (task.live || liveMode)) ? (outcome.stage || Live.stagePill(task.live || task)) : (task.status && task.status !== 'voc' ? task.status : task.stage)));
     const stages = task.stages.includes('失败') ? task.stages : task.stages.concat(['失败']);
     $('task-name').textContent = (task.name || '产品升级任务') + (liveMode ? '' : ' · 示例');
+    const taskIdEl = $('voc-task-id');
+    if (taskIdEl) {
+      const tid = String(task.reportTaskId || task.id || (task.live && task.live.id) || '').trim();
+      if (tid) {
+        const href = (task.reportPath || task.report_path)
+          ? '../voc/report/?task=' + encodeURIComponent(tid)
+          : '../voc/?task=' + encodeURIComponent(tid);
+        taskIdEl.innerHTML = 'VOC 任务 <a href="' + href + '" target="_blank" rel="noopener">' + esc(tid) + '</a>';
+        taskIdEl.hidden = false;
+      } else {
+        taskIdEl.textContent = '';
+        taskIdEl.hidden = true;
+      }
+    }
     $('task-steps').innerHTML = stages.map((s) => {
       if (s === '失败' && !terminal) return '';
       const cls = s === '失败' && terminal ? 'current failed' : s === '完成' && !completed ? '' : s === stage ? 'current' : stages.indexOf(s) < stages.indexOf(stage) || (completed && s !== '失败') ? 'done' : '';
@@ -880,6 +909,12 @@
     if (!Live || !supabaseClient) return {};
     reuseByAsin = { ...reuseByAsin, ...(await Live.reuseMap(supabaseClient, asins)) };
     products.forEach((p) => { if (reuseByAsin[p.asin]) applyReuseInfo(p, reuseByAsin[p.asin]); });
+    relabelCandidates = [];
+    relabelInfo = null;
+    if (Live.listRecoverableFailedTasks) {
+      try { relabelCandidates = await Live.listRecoverableFailedTasks(supabaseClient); }
+      catch (_) { relabelCandidates = []; }
+    }
     return reuseByAsin;
   }
 
@@ -981,7 +1016,10 @@
           DATA.vocTask.reportTaskId = String(taskId);
         }
       }
-      setVocNotice(fresh.length ? '已提交，正在同步进度。' : '所选商品均可复用历史报告，未新提交 VOC。正在根据已有报告汇总…');
+      const submittedId = (task && (task.id || task)) ? String(task.id || task) : (DATA.vocTask.reportTaskId || '');
+      setVocNotice(fresh.length
+        ? ('已提交，正在同步进度。' + (submittedId ? ' VOC 任务 ' + submittedId + (task && task.status === '标注中' && relabelInfo ? '（已恢复失败任务，不重新采集）' : '') : ''))
+        : '所选商品均可复用历史报告，未新提交 VOC。正在根据已有报告汇总…');
       setView('voc');
       if (task) await pollVocTask(task.id || task);
       else if (!fresh.length) await finishFromReuse(reused);

@@ -79,6 +79,76 @@
     return !!(task.report_path || task.reportPath);
   }
 
+  function isRecoverableFailedTask(task) {
+    if (!task || task.status !== '失败' || task.duplicate_of) return false;
+    const phase = task.execution_phase;
+    if (!['采集', '标注', '归集', '生成旅程', '生成报告'].includes(phase)) return false;
+    if (/评论库未收录/.test(task.failure_reason || '')) return false;
+    if (phase !== '采集' && !(Number(task.collected_count) > 0)) return false;
+    return true;
+  }
+
+  function canonicalAsins(taskOrList) {
+    const list = Array.isArray(taskOrList) ? taskOrList : asinsOf(taskOrList);
+    return [...new Set(list.map((a) => String(a).toUpperCase()).filter(Boolean))].sort();
+  }
+
+  function relabelFromTasks(tasks, wanted, opts) {
+    opts = opts || {};
+    const need = canonicalAsins(wanted);
+    if (!need.length) return null;
+    const key = need.join('+');
+    const count = opts.count != null ? Number(opts.count) : null;
+    const scope = opts.scope || null;
+    const hits = (tasks || []).filter((task) => {
+      if (!isRecoverableFailedTask(task)) return false;
+      if (count != null && Number(task.reviews_per_asin) !== count) return false;
+      if (scope && task.review_scope && task.review_scope !== scope) return false;
+      return canonicalAsins(task).join('+') === key;
+    }).sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')) || String(a.id).localeCompare(String(b.id)));
+    if (!hits.length) return null;
+    const task = hits[0];
+    return {
+      taskId: task.id,
+      collected: task.collected_count != null ? Number(task.collected_count) : null,
+      annotated: task.annotated_count != null ? Number(task.annotated_count) : null,
+      execution_phase: task.execution_phase || '',
+      failure_reason: task.failure_reason || '',
+      _task: task,
+    };
+  }
+
+  function relabelCostEstimate(info) {
+    const collected = Number((info && info.collected) || 0);
+    const annotated = Number((info && info.annotated) || 0);
+    const remainingReviews = Math.max(0, collected - annotated);
+    const remainingBatches = remainingReviews ? Math.ceil(remainingReviews / 25) : 0;
+    const low = +(remainingBatches * 0.025 + 0.2).toFixed(2);
+    const high = +(remainingBatches * 0.05 + 0.5).toFixed(2);
+    return { collected, annotated, remainingReviews, remainingBatches, low, high };
+  }
+
+  async function listRecoverableFailedTasks(client) {
+    const { data, error } = await client.from('voc_tasks')
+      .select('id,asins,status,reviews_per_asin,review_scope,report_path,duplicate_of,collected_count,annotated_count,execution_phase,failure_reason,created_at')
+      .eq('status', '失败')
+      .is('duplicate_of', null)
+      .order('created_at', { ascending: true })
+      .limit(200);
+    if (error) throw error;
+    return (data || []).filter(isRecoverableFailedTask);
+  }
+
+  async function findRelabelTask(client, wanted, opts) {
+    const need = canonicalAsins(wanted);
+    if (!need.length) return null;
+    const data = await listRecoverableFailedTasks(client);
+    const hit = relabelFromTasks(data, need, opts);
+    if (!hit) return null;
+    const { _task, ...rest } = hit;
+    return rest;
+  }
+
   function reuseRank(task) {
     const scope = task.review_scope === 'include_variants' ? 0 : 1;
     const collected = Number(task.collected_count);
@@ -141,7 +211,13 @@
       p_id: id, p_asins: payloadAsins, p_count: 100, p_scope: 'include_variants', p_name: name,
     });
     if (error) throw error;
-    return data;
+    let task = data;
+    if (task && typeof task === 'object' && isRecoverableFailedTask(task)) {
+      const rec = await client.rpc('voc_manage_task', { p_id: task.id, p_action: 'recover' });
+      if (rec.error) throw rec.error;
+      task = rec.data;
+    }
+    return task;
   }
 
   async function fetchTask(client, id) {
@@ -570,7 +646,7 @@
   }
 
   root.ProductUpgradeLive = {
-    apiBase, request, catalogPath, extractSummaries, asinsOf, isReusableTask, reuseFromTasks, reuseMap,
+    apiBase, request, catalogPath, extractSummaries, asinsOf, isReusableTask, isRecoverableFailedTask, relabelFromTasks, relabelCostEstimate, listRecoverableFailedTasks, findRelabelTask, reuseFromTasks, reuseMap,
     submitVoc, fetchTask, fetchReportVersions, downloadReport, saveRun, updateRun, replacePoints, insertPoint, replacePlans, insertPlan, loadRun,
     mapPoint, mapPlan, planLiveBoot, restorableSearch, splitRunRecords,
     stagePill, progressPct, taskOutcome, runSnapshot, fromSnapshot,
