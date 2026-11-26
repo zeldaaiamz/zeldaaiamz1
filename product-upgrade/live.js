@@ -412,10 +412,19 @@
       seen.add(a);
       failed.push({ asin: a, reason: reason || '失败' });
     }
-    if (Array.isArray(task && task.failed_asins)) {
-      for (const f of task.failed_asins) add(f.asin, f.reason);
+    const summary = (task && task.sample_summary) || {};
+    const listed = [].concat(task && task.failed_asins || [], summary.failed_asins || []);
+    for (const f of listed) {
+      if (typeof f === 'string') add(f, '该商品评论全部无法标注，已跳过');
+      else if (f && (f.asin || f.requestedAsin)) add(f.asin || f.requestedAsin, f.reason);
     }
-    const rows = (task && task.sample_summary && task.sample_summary.perAsin) || [];
+    const byAsin = (summary.skipped && summary.skipped.byAsin) || {};
+    for (const [asin, info] of Object.entries(byAsin)) {
+      if (info && Number(info.total) > 0 && Number(info.skipped) >= Number(info.total)) {
+        add(asin, '标注全部跳过（' + info.skipped + ' 条）');
+      }
+    }
+    const rows = summary.perAsin || [];
     for (const row of rows) {
       const asin = row.requestedAsin || row.asin;
       const count = Number(row.count);
@@ -477,10 +486,14 @@
     }
     const aggregate = reports.length > 0 && ok.length > 0;
     const terminal = !inFlight && !aggregate;
+    const skippedCount = Number((task && task.sample_summary && task.sample_summary.skipped && task.sample_summary.skipped.count) || 0);
     let notice = '';
     if (aggregate && failed.length) {
       const labeled = /标注/.test((task && task.failure_reason) || '') || failed.some((f) => /标注/.test(f.reason || ''));
       notice = failed.length + ' 个商品' + (labeled ? '标注失败' : '失败') + '已跳过，用其余 ' + ok.length + ' 个汇总';
+    }
+    if (aggregate && skippedCount) {
+      notice = (notice ? notice + '。' : '') + '标注跳过 ' + skippedCount + ' 条评论，报告已按其余评论生成';
     }
     return {
       stage: stagePill(task),
@@ -490,6 +503,7 @@
       reports,
       okAsins: ok,
       failed,
+      skippedCount,
       notice,
     };
   }

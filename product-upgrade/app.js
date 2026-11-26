@@ -352,7 +352,7 @@
       const status = fail
         ? `<span class="badge fail">失败 · 已跳过</span>`
         : (completed || hasReport)
-          ? `<span class="badge pass">已出报告</span>`
+          ? `<span class="badge pass">已出报告${(task.sample_summary && task.sample_summary.skipped && task.sample_summary.skipped.byAsin && task.sample_summary.skipped.byAsin[p.asin] && task.sample_summary.skipped.byAsin[p.asin].skipped) ? ' · 跳过 ' + task.sample_summary.skipped.byAsin[p.asin].skipped + ' 条' : ''}</span>`
           : reused ? `<span class="badge warn">复用中</span>` : `<span class="badge muted">${terminal ? '未完成' : '分析中'}</span>`;
       return `<li><span>${asinTitle(p)}</span>${status}</li>`;
     }).join('');

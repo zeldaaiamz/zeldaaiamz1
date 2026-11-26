@@ -115,5 +115,51 @@ assert.strictEqual(pct({ status: '完成', report_path: 'x' }), 100);
   assert.deepStrictEqual(o.failed.map((f) => f.asin), ['B0FAIL0001']);
 }
 
+// completed report with partial skipped reviews (new voc-worker 0.8.9 shape)
+{
+  const t = {
+    id: 'skip-1', asins: 'B0GYS14N76+B0GYS3SRWS', status: '完成', report_path: 'voc/skip-1-abcdefgh.html',
+    failed_asins: [],
+    sample_summary: {
+      total: 200,
+      perAsin: [
+        { requestedAsin: 'B0GYS14N76', count: 100, reviewIndices: Array.from({ length: 100 }, (_, i) => i + 1) },
+        { requestedAsin: 'B0GYS3SRWS', count: 100, reviewIndices: Array.from({ length: 100 }, (_, i) => i + 101) },
+      ],
+      skipped: { count: 1, reviews: [{ id: 99, asin: 'B0GYS14N76', reason: '产品使用对象格式不合规' }], byAsin: { B0GYS14N76: { skipped: 1, total: 100 }, B0GYS3SRWS: { skipped: 0, total: 100 } } },
+      failed_asins: [],
+    },
+  };
+  const o = Live.taskOutcome(t, { selected: t.asins.split('+') });
+  assert.strictEqual(o.aggregate, true);
+  assert.strictEqual(o.terminal, false);
+  assert.deepStrictEqual(o.okAsins, ['B0GYS14N76', 'B0GYS3SRWS']);
+  assert.deepStrictEqual(o.failed, []);
+  assert.strictEqual(o.skippedCount, 1);
+  assert.ok(/标注跳过 1 条/.test(o.notice), o.notice);
+}
+
+// entirely unusable ASIN via string failed_asins + sample_summary.skipped
+{
+  const t = {
+    id: 'skip-all', asins: 'B0GOOD0001+B0SKIP0001', status: '完成', report_path: 'voc/skip-all-abcdefgh.html',
+    failed_asins: ['B0SKIP0001'],
+    sample_summary: {
+      total: 20,
+      perAsin: [
+        { requestedAsin: 'B0GOOD0001', count: 10, reviewIndices: [1,2] },
+        { requestedAsin: 'B0SKIP0001', count: 10, reviewIndices: [3,4] },
+      ],
+      skipped: { count: 10, reviews: [{ id: 3, asin: 'B0SKIP0001', reason: '无法标注' }], byAsin: { B0GOOD0001: { skipped: 0, total: 10 }, B0SKIP0001: { skipped: 10, total: 10 } } },
+      failed_asins: ['B0SKIP0001'],
+    },
+  };
+  const o = Live.taskOutcome(t, { selected: t.asins.split('+') });
+  assert.strictEqual(o.aggregate, true);
+  assert.deepStrictEqual(o.okAsins, ['B0GOOD0001']);
+  assert.deepStrictEqual(o.failed.map((f) => f.asin), ['B0SKIP0001']);
+  assert.ok(/1 个商品/.test(o.notice) && /标注跳过 10 条/.test(o.notice), o.notice);
+}
+
 console.log('voc-outcome tests passed');
 

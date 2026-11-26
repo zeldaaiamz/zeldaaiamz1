@@ -1018,10 +1018,25 @@ def _collect_failed(task: dict, selected: list[str]) -> list[dict]:
         seen.add(a)
         failed.append({'asin': a, 'reason': reason or '失败'})
 
-    for f in task.get('failed_asins') or []:
-        if isinstance(f, dict):
-            add(f.get('asin'), f.get('reason'))
-    for row in ((task.get('sample_summary') or {}).get('perAsin') or []):
+    summary = task.get('sample_summary') or {}
+    listed = list(task.get('failed_asins') or []) + list(summary.get('failed_asins') or [])
+    for f in listed:
+        if isinstance(f, str):
+            add(f, '该商品评论全部无法标注，已跳过')
+        elif isinstance(f, dict):
+            add(f.get('asin') or f.get('requestedAsin'), f.get('reason'))
+    by_asin = ((summary.get('skipped') or {}).get('byAsin') or {})
+    for asin, info in by_asin.items():
+        if not isinstance(info, dict):
+            continue
+        try:
+            total = int(info.get('total') or 0)
+            skipped = int(info.get('skipped') or 0)
+        except (TypeError, ValueError):
+            continue
+        if total > 0 and skipped >= total:
+            add(asin, f'标注全部跳过（{skipped} 条）')
+    for row in (summary.get('perAsin') or []):
         asin = row.get('requestedAsin') or row.get('asin')
         try:
             count = int(row.get('count'))
@@ -1078,11 +1093,19 @@ def task_outcome(task: dict | None, opts: dict | None = None) -> dict:
                 failed_set.add(a)
     aggregate = bool(reports and ok)
     terminal = (not in_flight) and (not aggregate)
+    skipped_count = 0
+    try:
+        skipped_count = int((((task or {}).get('sample_summary') or {}).get('skipped') or {}).get('count') or 0)
+    except (TypeError, ValueError):
+        skipped_count = 0
     notice = ''
     if aggregate and failed:
         labeled = '标注' in str((task or {}).get('failure_reason') or '') or any('标注' in str(f.get('reason') or '') for f in failed)
         kind = '标注失败' if labeled else '失败'
         notice = f'{len(failed)} 个商品{kind}已跳过，用其余 {len(ok)} 个汇总'
+    if aggregate and skipped_count:
+        extra = f'标注跳过 {skipped_count} 条评论，报告已按其余评论生成'
+        notice = (notice + '。' + extra) if notice else extra
     return {
         'stage': stage_pill(task),
         'terminal': terminal,
@@ -1091,5 +1114,6 @@ def task_outcome(task: dict | None, opts: dict | None = None) -> dict:
         'reports': reports,
         'okAsins': ok,
         'failed': failed,
+        'skippedCount': skipped_count,
         'notice': notice,
     }

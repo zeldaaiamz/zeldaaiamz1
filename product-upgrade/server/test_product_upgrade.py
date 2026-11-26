@@ -506,6 +506,51 @@ class TestVocOutcome(unittest.TestCase):
         self.assertTrue(o['aggregate'])
         self.assertEqual(o['okAsins'], ['B0AAAAAAA1'])
 
+    def test_completed_task_surfaces_skipped_review_counts(self):
+        t = {
+            'id': 'skip-1', 'asins': 'B0GYS14N76+B0GYS3SRWS', 'status': '完成', 'report_path': 'voc/skip-1-abcdefgh.html',
+            'failed_asins': [],
+            'sample_summary': {
+                'total': 200,
+                'perAsin': [
+                    {'requestedAsin': 'B0GYS14N76', 'count': 100, 'reviewIndices': list(range(1, 101))},
+                    {'requestedAsin': 'B0GYS3SRWS', 'count': 100, 'reviewIndices': list(range(101, 201))},
+                ],
+                'skipped': {'count': 1, 'reviews': [{'id': 99, 'asin': 'B0GYS14N76', 'reason': '产品使用对象格式不合规'}],
+                            'byAsin': {'B0GYS14N76': {'skipped': 1, 'total': 100}, 'B0GYS3SRWS': {'skipped': 0, 'total': 100}}},
+                'failed_asins': [],
+            },
+        }
+        o = pu.task_outcome(t, {'selected': t['asins'].split('+')})
+        self.assertTrue(o['aggregate'])
+        self.assertFalse(o['terminal'])
+        self.assertEqual(o['okAsins'], ['B0GYS14N76', 'B0GYS3SRWS'])
+        self.assertEqual(o['failed'], [])
+        self.assertEqual(o['skippedCount'], 1)
+        self.assertRegex(o['notice'], r'标注跳过 1 条')
+
+    def test_string_failed_asins_and_all_skipped_asin(self):
+        t = {
+            'id': 'skip-all', 'asins': 'B0GOOD0001+B0SKIP0001', 'status': '完成', 'report_path': 'voc/skip-all-abcdefgh.html',
+            'failed_asins': ['B0SKIP0001'],
+            'sample_summary': {
+                'total': 20,
+                'perAsin': [
+                    {'requestedAsin': 'B0GOOD0001', 'count': 10, 'reviewIndices': [1, 2]},
+                    {'requestedAsin': 'B0SKIP0001', 'count': 10, 'reviewIndices': [3, 4]},
+                ],
+                'skipped': {'count': 10, 'reviews': [{'id': 3, 'asin': 'B0SKIP0001', 'reason': '无法标注'}],
+                            'byAsin': {'B0GOOD0001': {'skipped': 0, 'total': 10}, 'B0SKIP0001': {'skipped': 10, 'total': 10}}},
+                'failed_asins': ['B0SKIP0001'],
+            },
+        }
+        o = pu.task_outcome(t, {'selected': t['asins'].split('+')})
+        self.assertTrue(o['aggregate'])
+        self.assertEqual(o['okAsins'], ['B0GOOD0001'])
+        self.assertEqual([f['asin'] for f in o['failed']], ['B0SKIP0001'])
+        self.assertRegex(o['notice'], r'1 个商品')
+        self.assertRegex(o['notice'], r'标注跳过 10 条')
+
 
 if __name__ == '__main__':
     unittest.main()
