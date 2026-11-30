@@ -35,7 +35,7 @@ for(const [n,r] of [['empty',{queried:true,products:[]}],['no products key',{que
 check('dark horse + improvable badges rendered on result cards',/黑马 · /.test(a)&&/有改进空间 · /.test(a)&&/\$\{horseBadge\(row\)\}/.test(a));
 {const q=fs.readFileSync(path.join(dir,'quality.js'),'utf8'),h=fs.readFileSync(path.join(dir,'index.html'),'utf8');check('no exclusion panel/count in UI',!/laneExcluded|newMarketExcluded|medianPrice\w*Excluded|salesMaxExcluded|top3ShareExcluded|reviewMedianExcluded/.test(q+h)&&(a.match(/newMarketExcluded/g)||[]).length===1);}
 {const i=a.indexOf('visibleRecordOps(record){'),body=a.slice(i,a.indexOf('});',i));check('visibleRecordOps = laneCandidate (入选 ∪ 待人工, same as backend curatable)',i>=0&&/laneCandidate\(m\)/.test(body)&&!/laneExcluded|darkHorse/.test(body));}
-{const q=fs.readFileSync(path.join(dir,'quality.js'),'utf8');check('待人工 panel lists rowReview rows with 零商品 tag + 黑马',/filter\(r=>rowReview\(r\)&&!isSavedLane\(r\)\)/.test(q)&&/待人工 · \$\{rows\.length\}/.test(q)&&/zero_products:'零商品'/.test(q)&&/horseBadge\(r\)/.test(q));}
+{const q=fs.readFileSync(path.join(dir,'quality.js'),'utf8');check('待人工 panel removed from results (Hongyan t533u)',!/待人工 · \$\{rows\.length\}/.test(q)&&!/qualityPendingTitle/.test(q)&&!/filter\(r=>rowReview\(r\)&&!isSavedLane\(r\)\)/.test(q));}
 check('rowPass excludes 待人工',/function rowPass\(row\)\{const m=rowMatch\(row\);return sureReason\(m\)&&!m\.manualReview\.length;\}/.test(a));
 // v3.1 前后端同口径：filledFields 里的补值不进「原始口径」规则（新兴赛道 / 高价品评价 / 老品 / 待核实 / 前10全>500），赛道门槛仍用补值
 {const H2=require('./_screening-harness.js')({laneRules:false});const mk=(f)=>({queried:true,products:[...Array(10)].map((_,i)=>({asin:'F'+i,price:10,title:'Notebook 2 Pack 8.5 x 11 inch',monthlyPurchases:100,...f(i)}))});
@@ -44,6 +44,6 @@ check('rowPass excludes 待人工',/function rowPass\(row\)\{const m=rowMatch\(r
  const r=H2.S(mk(()=>({ratingCount:50,filledFields:['ratingCount'],firstAvailableDate:'2020-01-01'})),20,0,50);check('filled reviews do not make 新兴赛道 (评论<200)',!r.youngMarket.length);
  const t=H2.S(mk(()=>({ratingCount:900,filledFields:['ratingCount'],firstAvailableDate:'2026-05-01'})),5,0,50);check('filled reviews do not make top10AllHigh',!t.top10AllHigh);
  const lane=H.S(mk(i=>({ratingCount:300,firstAvailableDate:i?'2020-01-01':'2026-05-01',filledFields:i?[]:['firstAvailableDate']})),5,0,50);check('lane rules still use filled date (新品门槛过)',!lane.newMarketExcluded&&!lane.newMarketUnknown&&lane.priceFloor);}
-{const h=fs.readFileSync(path.join(dir,'index.html'),'utf8');check('FE version (app.js dedupe-1, quality.js rules-v31-2)',/app\.js\?v=dedupe-1/.test(h)&&/quality\.js\?v=rules-v31-2/.test(h));}
-{const q=fs.readFileSync(path.join(dir,'quality.js'),'utf8'),h=fs.readFileSync(path.join(dir,'index.html'),'utf8');check('待人工-only rows: no 待补购买量 chip / 重新核实 button',/\$\{pend\?aiRowChip\(r\):''\}/.test(q)&&/\$\{pend\?aiRowButton\(r\):''\}/.test(q));check('待人工 panel notice explains v3.1',/待人工：/.test(h));}
+{const h=fs.readFileSync(path.join(dir,'index.html'),'utf8');check('FE version (app.js dedupe-1, quality.js dedupe-2)',/app\.js\?v=dedupe-1/.test(h)&&/quality\.js\?v=dedupe-2/.test(h));}
+{const q=fs.readFileSync(path.join(dir,'quality.js'),'utf8'),h=fs.readFileSync(path.join(dir,'index.html'),'utf8');check('results page has no 待人工 shell or 人工确认入库 button',!/id="qualityPending"/.test(h)&&!/人工确认入库/.test(h));check('筛选口径 notes 待人工判定不在结果页展示',/待人工判定（结果页不展示）/.test(h));}
 if(fails){console.error(fails+' failing');process.exit(1);}console.log('lane-rules v3.1 ok');
