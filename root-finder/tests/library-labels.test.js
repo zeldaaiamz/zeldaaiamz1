@@ -19,7 +19,7 @@ check('method filter: rule_failed',laneMethodMatch(L1,'rule_failed')&&!laneMetho
 check('method filter: by filter type incl. dark_horse',laneMethodMatch(L1,'dark_horse')&&laneMethodMatch(L2,'price_floor')&&!laneMethodMatch(L2,'dark_horse'));
 check('legacy lane without filters array tolerated',laneMethodMatch({},'')&&!laneMethodMatch({},'dark_horse'));
 check('render uses laneTagHtml + ruleCheckHtml',/map\(laneTagHtml\)/.test(a)&&/ruleCheckHtml\(x\)/.test(a));
-check('version bumped',/library\.js\?v=(?:rules-v31-2|paper-\d+|score-v0-\d+)/.test(h));
+check('version bumped',/library\.js\?v=(?:rules-v31-2|paper-\d+|score-v0-\d+|product-upgrade-\d+)/.test(h));
 // 人工确认入库（2026-11-17 20:28）
 const MC={type:'manual_confirm',label:'人工确认',parameters:{codes:['zero_products'],reasons:['零商品（SIF 没返回商品），待人工看']}};
 check('manual_confirm tag shows original 待人工 reasons (tag-manual)',/tag-manual">人工确认 · 原待人工：零商品/.test(laneTagHtml(MC)),laneTagHtml(MC));

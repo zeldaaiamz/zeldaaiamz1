@@ -37,5 +37,5 @@ check('paper select change re-renders and clears selection', /\$\('#paper'\)\.on
 check('count text: 纸类 counts include 可能纸类; no zero segments', countText([L('x','maybe',true)])==='1 条赛道 · 纸类 1 条（高价异常 1；其中可能纸类 1）'&&countText([L('x','paper',false)])==='1 条赛道 · 纸类 1 条'&&countText(items)==='8 条赛道 · 纸类 5 条（高价异常 3；其中可能纸类 2）'&&countText([])==='0 条赛道', countText(items));
 check('filtered-empty state differs from empty library', /当前筛选下没有赛道/.test(a));
 check('paper choice not persisted (default always 纸类优先)', !/rfLibPaper/.test(a));
-check('cache-bust version bumped', /library\.js\?v=(?:paper-2|score-v0-\d+)/.test(h)&&/library\.css\?v=(?:paper-2|score-v0-\d+)/.test(h));
+check('cache-bust version bumped', /library\.js\?v=(?:paper-2|score-v0-\d+|product-upgrade-\d+)/.test(h)&&/library\.css\?v=(?:paper-2|score-v0-\d+)/.test(h));
 console.log(fails?`\n${fails} failed`:'\nlibrary paper ok');process.exit(fails?1:0);
