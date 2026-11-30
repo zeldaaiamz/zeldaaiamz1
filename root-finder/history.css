@@ -31,3 +31,18 @@
 /* 2026-11-25 score-v0 评分草图（结果页） */
 .badge.tag-score{background:#eef2ff;color:#3730a3;font-weight:600}.badge.tag-score-high{background:#dcfce7;color:#166534;font-weight:700}.badge.tag-score-low{background:#f3f4f6;color:#6b7280}
 .score-why{display:inline-block;font-size:12px;color:#4b5563;margin:2px 6px}.score-note{font-size:13px;color:#4b5563;margin:4px 0}
+
+#resultDeleteBelow50{margin-left:8px}
+#resultBelow50Dialog{border:1px solid var(--line,#e5e9e4);border-radius:14px;padding:20px 22px;max-width:min(560px,92vw);max-height:min(80vh,720px);color:inherit;background:var(--paper,#fff);box-shadow:0 16px 40px #22362922}
+#resultBelow50Dialog::backdrop{background:#17221e66}
+#resultBelow50Dialog h3{margin:0 0 10px;font-size:18px}
+#resultBelow50Summary{margin:0 0 8px;font-size:13px}
+#resultBelow50List{max-height:42vh;overflow:auto;margin:0 0 10px;padding:0 0 0 20px;font-size:13px;line-height:1.6}
+#resultBelow50List li{display:flex;justify-content:space-between;gap:12px}
+#resultBelow50List .pts{font-variant-numeric:tabular-nums;color:#a04c36;font-weight:700}
+#resultBelow50Dialog menu{display:flex;justify-content:flex-end;gap:8px;margin:14px 0 0;padding:0}
+
+.product.fresh-listing{border:2px solid #c43c2c;background:#fff1ef}
+.fresh-listing .price{color:#9b2418}
+.anomaly-label.fresh-listing-label{color:#9b2418;background:#ffd6d0}
+.product.price-anomaly.fresh-listing{border-color:#c43c2c;background:linear-gradient(#fff1ef,#fff6e9)}

@@ -31,7 +31,7 @@ check('library card renders score badge', /LaneScore\.badge\(x\.score\)/.test(li
 check('library filteredItems sorts by score when chosen', /scoreSort/.test(lib)&&/LaneScore\.sortRows\(/.test(lib));
 check('library score select re-renders', /\$\('#scoreSort'\)\.onchange=/.test(lib));
 // 结果页
-check('index.html loads lane-score.js before app.js; version bumped', /lane-score\.js\?v=score-v0-2[^]*app\.js\?v=dedupe-1/.test(ih));
+check('index.html loads lane-score.js before app.js; version bumped', /lane-score\.js\?v=score-v0-2[^]*app\.js\?v=(?:dedupe-1|del50-res-1)/.test(ih));
 check('index.html has show-excluded toggle', /id="scoreShowExcluded"/.test(ih)&&/id="scoreExcludedNote"/.test(ih));
 check('app fetches /api/lane-scores (fail-open: empty map on error)', /api\('\/api\/lane-scores'\)/.test(app)&&/laneScores=new Map\(\)/.test(app));
 check('app: visible list and bulk-select list use the same score view', /function scoreView\(/.test(app)&&/scoreView\(passed\.filter/.test(app)&&/return scoreView\(pendingLanes\(\)\.filter/.test(app));
