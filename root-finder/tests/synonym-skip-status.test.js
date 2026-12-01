@@ -38,7 +38,7 @@ let current={status:'complete',data:{opportunities:[
   {keyword:'heated socks',skippedCategory:{reason:'带电'}},
   {keyword:'pending'},
 ]}};
-eval(grab(app,'statusText')+'; statusText();');
+eval(grab(app,'isNearDup')+';'+grab(app,'statusText')+'; statusText();');
 eq($('#scanStatus').textContent,'已完成 · 已处理 4/5 · 已核价 1 · 流量未达标跳过 1 · 不做的品类跳过 1 · 同义重复已跳过 1','status text includes synonym skip');
 eq($('#scanProgress').max,5,'progress max');
 eq($('#scanProgress').value,4,'progress value counts synonym skip as processed');

@@ -5,5 +5,7 @@ window.RootFinderPoints={
   quotaText(q){return q&&typeof q.remaining==='number'?`SIF 剩余 ${q.remaining} 点`:'';},
   skippedText(n){return n?`两步查省下 ${n} 个词的商品资料`:'';},
   categoryText(n){return n?`三步查排除不做的品类 ${n} 个词`:'';},
-  duplicateText(n){return n?`同义重复已跳过 ${n}`:'';}
+  duplicateText(n){return n?`同义重复已跳过 ${n}`:'';},
+  nearDuplicateText(n){return n?`近义重复已跳过 ${n}`:'';},
+  ipText(n){return n?`IP 侵权已排除 ${n}`:'';}
 };
