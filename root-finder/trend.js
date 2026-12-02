@@ -1,5 +1,6 @@
-/* 赛道流量趋势：只读 /api/hot-lanes 快照，不在浏览器打 SIF。 */
+/* 赛道流量趋势：只读 /api/lane-volume-history 缓存，表格内每行一张迷你图。 */
 const $ = (id) => document.getElementById(id);
+const TC = window.TrendChart || {};
 
 function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({
@@ -15,120 +16,180 @@ function isLocal() {
   return ["localhost", "127.0.0.1"].includes(location.hostname);
 }
 
-function pct(v) {
-  if (v == null || Number.isNaN(v)) return "—";
-  return (v * 100).toFixed(1).replace(/\.0$/, "") + "%";
-}
+let board = { lanes: [] };
+let translations = {};
+let sortKey = "volume";
+let sortDir = "desc";
+let openKey = "";
+let enrichCache = [];
 
-function num(v) {
-  if (v == null) return "—";
-  return Math.round(v).toLocaleString("en-US");
-}
-
-function liftText(v) {
-  const text = pct(v);
-  if (text === "—") return text;
-  return v >= 0 ? "+" + text : text;
-}
-
-function spark(points) {
-  if (!points || points.length < 2) return "";
-  const vals = points.map((p) => Number(p.volume) || 0);
-  const max = Math.max(...vals);
-  const min = Math.min(...vals);
-  const span = Math.max(max - min, 1);
-  const w = 640, h = 120, pad = 8;
-  const coords = vals.map((v, i) => {
-    const x = pad + (i * (w - pad * 2)) / (vals.length - 1);
-    const y = h - pad - ((v - min) / span) * (h - pad * 2);
-    return [x, y];
+function applySortButtons() {
+  document.querySelectorAll(".trend-sort-btn").forEach((btn) => {
+    const on = btn.getAttribute("data-sort") === sortKey;
+    btn.classList.toggle("is-active", on);
+    const arrow = sortDir === "asc" ? "↑" : "↓";
+    const label = btn.getAttribute("data-sort") === "yoy" ? "同比" : "搜索量";
+    btn.innerHTML = label + (on ? `<span class="dir">${arrow}</span>` : "");
   });
-  const d = coords.map(([x, y]) => x.toFixed(1) + "," + y.toFixed(1)).join(" ");
-  const last = coords[coords.length - 1];
-  const firstDate = points[0].date;
-  const lastDate = points[points.length - 1].date;
-  return `<svg class="trend-chart" viewBox="0 0 ${w} ${h}" role="img" aria-label="周搜索量趋势">
-    <polyline points="${d}"></polyline>
-    <circle cx="${last[0]}" cy="${last[1]}" r="3.5"></circle>
-  </svg><div class="trend-axis"><span>${firstDate}</span><span>${lastDate}</span></div>`;
 }
 
-function asins(rows) {
-  if (!rows || !rows.length) return "<p class='trend-meta'>没有上架不超过 180 天的前 20 链接。</p>";
-  const items = rows.map((row) => {
-    const asin = esc(row.asin || "");
-    return `<li>
-      <a href="https://www.amazon.com/dp/${asin}" target="_blank" rel="noopener">${asin}</a>
-      <div>上架 ${esc(row.first_available_day || "—")} · ${row.age_days} 天 · 自然份额 ${pct(row.organic_share)}</div>
-    </li>`;
+function filtered() {
+  const q = (($("trendQ") && $("trendQ").value) || "").trim().toLowerCase();
+  const rows = TC.sortLanes(enrichCache, { key: sortKey, dir: sortDir });
+  if (!q) return rows;
+  return rows.filter((r) => {
+    const kw = String(r.keyword || "").toLowerCase();
+    const tr = String(r.translation || "").toLowerCase();
+    return kw.includes(q) || tr.includes(q);
+  });
+}
+
+function renderStats() {
+  const lanes = enrichCache;
+  const cached = lanes.filter((r) => r.cached && (r.series || []).length).length;
+  const ends = [...new Set(lanes.map((r) => r.latest_date || r.latestDate).filter(Boolean))].sort();
+  const end = ends.length ? ends[ends.length - 1] : "—";
+  $("trendStatus").innerHTML = [
+    `<div class="trend-stat"><b>${lanes.length}</b><span>赛道</span></div>`,
+    `<div class="trend-stat"><b>${cached}</b><span>已有缓存</span></div>`,
+    `<div class="trend-stat"><b>${esc(end)}</b><span>数据周</span></div>`,
+  ].join("");
+}
+
+function sparkAria(row) {
+  const vol = TC.formatVolume(row.latest);
+  const yoy = TC.formatYoy(row.yoy);
+  return `${row.keyword} 最新周搜索量 ${vol}，${yoy}`;
+}
+
+function renderTable() {
+  const rows = filtered();
+  const body = $("trendBody");
+  const empty = $("trendEmpty");
+  $("trendCount").textContent = `共 ${rows.length} 条` + (sortKey === "yoy" ? "（按同比排序）" : "（按搜索量排序）");
+  applySortButtons();
+  if (!rows.length) {
+    body.innerHTML = "";
+    empty.hidden = false;
+    return;
+  }
+  empty.hidden = true;
+  body.innerHTML = rows.map((row, i) => {
+    const open = openKey === row.keyword;
+    const tr = row.translation ? `<div class="trend-tr">${esc(row.translation)}</div>` : "";
+    const spark = TC.renderSparkSvg(row, { label: sparkAria(row) });
+    const expand = open ? `<tr class="trend-expand" data-expand="${esc(row.keyword)}">
+      <td colspan="3"><div class="trend-expand-inner">
+        <p class="trend-expand-title">全部历史 · ${esc(row.keyword)}${row.translation ? " / " + esc(row.translation) : ""}（${esc((row.series[0] && row.series[0].date) || "")} 至 ${esc(row.latestDate || "")}）</p>
+        ${TC.renderFullHistorySvg(row.series, { label: row.keyword + " 全部历史周搜索量" })}
+      </div></td>
+    </tr>` : "";
+    return `<tr class="trend-row${open ? " is-open" : ""}" data-keyword="${esc(row.keyword)}" tabindex="0">
+      <td class="trend-idx">${i + 1}</td>
+      <td><div class="trend-kw">${esc(row.keyword)}</div>${tr}</td>
+      <td>${spark}</td>
+    </tr>${expand}`;
   }).join("");
-  return `<ul class="trend-asins">${items}</ul>`;
 }
 
-function card(row) {
-  const tags = [];
-  if (row.no_yoy) tags.push('<span class="trend-tag warn">无同比</span>');
-  else tags.push('<span class="trend-tag">同比 ' + pct(row.yoy) + "</span>");
-  tags.push('<span class="trend-tag">N180 ' + row.n180 + "</span>");
-  return `<article class="trend-lane" data-keyword="${esc(row.keyword)}">
-    <div>
-      <h2>${esc(row.keyword)}</h2>
-      <div class="trend-tags">${tags.join("")}</div>
-    </div>
-    <div class="trend-metrics">
-      <div class="trend-metric">最新周搜索量<b>${num(row.latest_volume)}</b></div>
-      <div class="trend-metric">近4周 vs 前4周<b>${liftText(row.last4_vs_prev4)}</b></div>
-      <div class="trend-metric">新链接（≤180天）<b>${row.n180}（4周前 ${row.n180_4w_ago}）</b></div>
-      <div class="trend-metric">新品自然份额<b>${pct(row.s180)}</b></div>
-    </div>
-    <details>
-      <summary>搜索量趋势与进入前 20 的新链接</summary>
-      ${spark(row.volume_points)}
-      ${asins(row.new_asins)}
-    </details>
-  </article>`;
+function setSort(key) {
+  if (sortKey === key) sortDir = sortDir === "desc" ? "asc" : "desc";
+  else { sortKey = key; sortDir = "desc"; }
+  renderTable();
 }
 
-let board = { listed: [] };
-
-function render() {
-  const q = ($("trendQ").value || "").trim().toLowerCase();
-  const rows = (board.listed || []).filter((r) => !q || (r.keyword || "").toLowerCase().includes(q));
-  $("trendList").innerHTML = rows.map(card).join("");
-  $("trendEmpty").hidden = rows.length > 0;
-  $("trendCount").textContent = q ? `显示 ${rows.length} / ${board.listed_count || 0}` : "";
+function toggleOpen(keyword) {
+  openKey = openKey === keyword ? "" : keyword;
+  renderTable();
 }
 
-async function boot() {
-  try {
-    const tokenFn = (!isLocal() && window.RootFinderSession)
-      ? () => window.RootFinderSession.getAccessToken()
-      : null;
-    if (window.RootFinderFetch) {
-      board = await window.RootFinderFetch.request(apiBase(), "/api/hot-lanes", undefined, tokenFn);
-    } else {
-      const headers = {};
-      if (tokenFn) headers.Authorization = "Bearer " + await tokenFn();
-      const res = await fetch(apiBase() + "/api/hot-lanes", { cache: "no-store", headers });
-      if (!res.ok) throw new Error("接口 " + res.status);
-      board = await res.json();
+function bind() {
+  $("trendQ").addEventListener("input", renderTable);
+  $("sortVolume").addEventListener("click", () => setSort("volume"));
+  $("sortYoy").addEventListener("click", () => setSort("yoy"));
+  $("sortSpark").addEventListener("click", () => setSort(sortKey));
+  const body = $("trendBody");
+  const tip = $("trendTip");
+  body.addEventListener("click", (e) => {
+    if (e.target.closest(".trend-expand")) return;
+    const row = e.target.closest("tr.trend-row");
+    if (!row) return;
+    toggleOpen(row.getAttribute("data-keyword"));
+  });
+  body.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    const row = e.target.closest("tr.trend-row");
+    if (!row) return;
+    e.preventDefault();
+    toggleOpen(row.getAttribute("data-keyword"));
+  });
+  body.addEventListener("mousemove", (e) => {
+    const svg = e.target.closest(".trend-spark-svg");
+    if (!svg) { hideTip(); return; }
+    const tr = svg.closest("tr.trend-row");
+    const kw = tr && tr.getAttribute("data-keyword");
+    const row = enrichCache.find((r) => r.keyword === kw);
+    if (!row) { hideTip(); return; }
+    const i = TC.nearestSparkIndex(row, svg, e.clientX);
+    const point = row.points && row.points[i];
+    if (!point) { hideTip(); return; }
+    const line = svg.querySelector(".spark-hover-x");
+    if (line) {
+      const n = Math.max(row.points.length, 2);
+      const x = TC.SPARK.pad.l + ((TC.SPARK.w - TC.SPARK.pad.l - TC.SPARK.pad.r) * i) / (n - 1);
+      line.setAttribute("x1", x.toFixed(1));
+      line.setAttribute("x2", x.toFixed(1));
+      line.setAttribute("opacity", "1");
     }
-    const week = board.current_week_start || "—";
-    $("trendStatus").innerHTML = [
-      ["上榜", board.listed_count ?? 0],
-      ["监控", board.monitored ?? 0],
-      ["数据周", week],
-    ].map(([k, v]) => `<div class="trend-stat"><b>${v}</b><span>${k}</span></div>`).join("");
-    if (board.exclude_summary && Object.keys(board.exclude_summary).length) {
-      const bits = Object.entries(board.exclude_summary).map(([k, n]) => `${k} ${n}`).join(" · ");
-      $("trendStatus").insertAdjacentHTML("beforeend", `<div class="trend-stat"><b>${board.excluded_count}</b><span>未上榜（${bits}）</span></div>`);
-    }
-    render();
-  } catch (err) {
-    $("trendError").hidden = false;
-    $("trendError").textContent = "读取失败：" + err.message;
+    tip.hidden = false;
+    tip.textContent = TC.hoverText(point);
+    const left = Math.min(e.clientX + 14, window.innerWidth - 24);
+    const top = Math.max(e.clientY - 8, 24);
+    tip.style.left = left + "px";
+    tip.style.top = top + "px";
+  });
+  body.addEventListener("mouseleave", hideTip);
+  function hideTip() {
+    tip.hidden = true;
+    body.querySelectorAll(".spark-hover-x").forEach((el) => el.setAttribute("opacity", "0"));
   }
 }
 
-$("trendQ").addEventListener("input", render);
-boot();
+async function loadTranslations() {
+  try {
+    const res = await fetch("lane-translations.json?v=vol-spark-1", { cache: "no-store" });
+    if (!res.ok) return {};
+    const data = await res.json();
+    return data && typeof data === "object" ? data : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+async function loadBoard() {
+  const url = (isLocal() ? "" : apiBase()) + "/api/lane-volume-history";
+  const res = await fetch(url, { cache: "no-store" });
+  const text = await res.text();
+  let data = {};
+  try { data = JSON.parse(text); } catch (e) { data = {}; }
+  if (!res.ok) throw new Error((data && data.error) || ("读取搜索量缓存失败（" + res.status + "）"));
+  return data;
+}
+
+async function start() {
+  bind();
+  try {
+    const pack = await Promise.all([loadBoard(), loadTranslations()]);
+    board = pack[0] || { lanes: [] };
+    translations = pack[1] || {};
+    enrichCache = (board.lanes || []).map((row) => TC.enrichLane(row, translations));
+    renderStats();
+    renderTable();
+  } catch (e) {
+    $("trendError").hidden = false;
+    $("trendError").textContent = e.message || String(e);
+    $("trendStatus").textContent = "未能读取搜索量缓存";
+  }
+}
+
+start();

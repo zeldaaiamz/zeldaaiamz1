@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#f6f7f4">
   <title>赛道流量趋势 · Root Finder</title>
-  <link rel="stylesheet" href="history.css?v=trend-1">
-  <link rel="stylesheet" href="page-tabs.css?v=trend-1">
-  <link rel="stylesheet" href="trend.css?v=trend-1">
+  <link rel="stylesheet" href="history.css?v=vol-spark-1">
+  <link rel="stylesheet" href="page-tabs.css?v=vol-spark-1">
+  <link rel="stylesheet" href="trend.css?v=vol-spark-1">
 </head>
 <body>
   <main class="shell">
@@ -18,18 +18,38 @@
     </header>
     <div class="trend-wrap">
       <section class="trend-hero">
-        <p class="eyebrow">AMAZON US · 周更</p>
+        <p class="eyebrow">AMAZON US · ABA 周搜索量</p>
         <h1>赛道流量趋势</h1>
-        <p>同时满足：近 4 周搜索量均值比前 4 周至少高 10%，且自然流量前 20 里上架不超过 180 天的链接不少于 3 个、并不低于 4 周前。缺数据的词直接排除。监控池来自选赛道赛道库。</p>
+        <p>每个赛道单独一张近 52 周迷你图：绿线是最近 52 周搜索量，橙线是去年同期（同一纵轴、按周对齐）。末点标出最新周数值和同比（对比 52 周前同周）。默认按最新周搜索量从高到低排序，可改按同比排序。点一行可展开全部历史。打开本页只读已缓存数据，不会扣 SIF 点。</p>
       </section>
-      <div id="trendStatus" class="trend-stats" role="status">正在读取本周快照…</div>
+      <div id="trendStatus" class="trend-stats" role="status">正在读取搜索量缓存…</div>
       <p id="trendError" hidden></p>
       <div class="trend-toolbar">
-        <input id="trendQ" type="search" placeholder="筛选关键词" aria-label="筛选关键词">
+        <input id="trendQ" type="search" placeholder="筛选赛道或中文名" aria-label="筛选赛道">
+        <div class="trend-sort" role="group" aria-label="排序">
+          <span class="trend-sort-label">排序</span>
+          <button type="button" class="trend-sort-btn is-active" data-sort="volume" id="sortVolume">搜索量</button>
+          <button type="button" class="trend-sort-btn" data-sort="yoy" id="sortYoy">同比</button>
+        </div>
         <p id="trendCount" class="trend-meta"></p>
+        <p class="trend-legend"><i class="lg"></i>近 52 周　<i class="lo"></i>去年同期</p>
       </div>
-      <div id="trendList"></div>
-      <div id="trendEmpty" class="trend-empty" hidden>本周没有同时满足两条规则的赛道。</div>
+      <div class="trend-table-wrap">
+        <table class="trend-table" aria-label="赛道周搜索趋势">
+          <thead>
+            <tr>
+              <th class="col-idx" scope="col">#</th>
+              <th class="col-kw" scope="col">赛道</th>
+              <th class="col-spark" scope="col">
+                <button type="button" class="trend-th-sort" id="sortSpark" data-sort="volume">周搜索趋势</button>
+              </th>
+            </tr>
+          </thead>
+          <tbody id="trendBody"></tbody>
+        </table>
+      </div>
+      <div id="trendEmpty" class="trend-empty" hidden>没有可展示的赛道。缓存里还没有这些词的搜索量历史。</div>
+      <div id="trendTip" class="trend-float-tip" hidden></div>
     </div>
   </main>
   <script src="../assets/vendor/supabase.js"></script>
@@ -37,6 +57,7 @@
   <script src="workspace-session.js?v=sso-3"></script>
   <script src="api-config.js"></script>
   <script src="api-fetch.js?v=timeout-1"></script>
-  <script src="trend.js?v=trend-1"></script>
+  <script src="trend-chart.js?v=vol-spark-1"></script>
+  <script src="trend.js?v=vol-spark-1"></script>
 </body>
 </html>
