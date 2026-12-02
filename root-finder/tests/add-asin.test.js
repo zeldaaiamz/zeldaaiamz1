@@ -19,5 +19,5 @@ assert.match(f.sourceLine({manual:true,price:14,addedAt:'x'}),/添加时价格 \
 assert.match(f.sourceLine({keyword:'k',evidence:{price:2,otherAverage:1,upliftPercent:100}}),/高出 100\.00%/);
 assert.doesNotMatch(f.sourceLine({keyword:'<b>',evidence:null}),/<b>|高出/);
 for(const id of ['addForm','addAsin','addMarket','addBtn','addError','addStatus'])assert.ok(html.includes(`id="${id}"`),id);
-assert.ok(/favorites\.js\?v=(?:add-asin-1|horse-fav-1)/.test(html));
+assert.ok(/favorites\.js\?v=(?:add-asin-1|horse-fav-1|fav-sort-1|fav-sort-2)/.test(html));
 console.log('add-asin frontend ok');
