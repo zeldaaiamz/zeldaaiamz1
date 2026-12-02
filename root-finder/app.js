@@ -75,7 +75,7 @@ function resultKey(row){return JSON.stringify([rowRecord(row).id,row.keyword]);}
 function findResultRow(recordId,keyword){const rows=(current&&current.data&&current.data.opportunities)||[];return rows.find(r=>rowRecord(r).id===recordId&&r.keyword===keyword);}
 function rowsFromDeleteButton(b){const id=b.dataset.recordId,kw=b.dataset.keyword;if(id&&kw!=null&&kw!==''){const row=findResultRow(id,kw);return row?[row]:[];}const key=b.dataset.deleteKey||b.dataset.deleteKeyword;if(!key)return[];return ((current&&current.data&&current.data.opportunities)||[]).filter(r=>resultKey(r)===key);}
 function rowMatch(row){const r=rowRecord(row);return screening(row,screenFloor(r),r.trafficFloor||0,r.anomalyPercent??null);}
-function rowPass(row){const m=rowMatch(row);return sureReason(m)&&!m.manualReview.length;}   // v3.1 入选 = 有确定入选理由且没有待人工
+function rowPass(row){const m=rowMatch(row);return sureReason(m)&&!m.manualReview.length&&!row.signalRepeatExcluded&&!m.signalSeenExcluded;}   // v3.1 入选 = 有确定入选理由且没有待人工；信号产品全重复则不入选
 function rowReview(row){const m=rowMatch(row);return !rowPass(row)&&(m.manualReview.length>0||m.pendingAnomalies.length>0);}   // v3.1 待人工（含高价异常待核实）
 function manualConfirmable(row){return rowReview(row);}   // 人工确认入库范围 = 待人工（2026-11-17 20:28；与后端 lanes.manual_confirmable 同口径，共用用例逐条对照）
 function horseBadge(row){return (rowMatch(row).darkHorses||[]).map(d=>`<span class="badge pass" title="近12个月上架 ${esc(d.listingDay)} · 评价 ${esc(d.ratingCount)} · 月购买量 ${esc(d.monthlyPurchases)}">黑马 · ${esc(d.asin)}</span>`).join('');}   // 结果卡片和待人工面板共用
