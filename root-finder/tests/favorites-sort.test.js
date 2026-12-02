@@ -81,12 +81,24 @@ assert.match(html,/最近收藏/);
 assert.match(html,/销量从高到低/);
 assert.match(html,/上架时间从新到旧/);
 assert.match(html,/纸制品类优先/);
-assert.match(html,/favorites-sort\.js\?v=fav-sort-1/);
-assert.match(html,/favorites\.js\?v=fav-sort-1/);
+assert.match(html,/favorites-sort\.js\?v=fav-sort-2/);
+assert.match(html,/favorites\.js\?v=fav-sort-2/);
 
 const src=fs.readFileSync(path.join(dir,'favorites.js'),'utf8');
 assert.match(src,/FavoritesSort\.sortItems/);
 assert.match(src,/FavoritesSort\.metaLine/);
 assert.match(src,/\$\('#sort'\)/);
 assert.doesNotMatch(src,/ratingCount\s*[<>]=|monthlyPurchases\s*[<>]=/); // 评价不参与前端临时比较逻辑以外的误用即可；排序走模块
+
+assert.equal(typeof fsApi.sifReverseUrl,'function');
+assert.equal(fsApi.sifReverseUrl('B0GPY41JGK','US'),'https://www.sif.com/reverse?asin=B0GPY41JGK&country=US');
+assert.equal(fsApi.sifReverseUrl('b0gpy41jgk','us'),'https://www.sif.com/reverse?asin=B0GPY41JGK&country=US');
+assert.equal(fsApi.sifReverseUrl('B0GPY41JGK'),'https://www.sif.com/reverse?asin=B0GPY41JGK&country=US');
+assert.equal(fsApi.sifReverseUrl(''),'');
+assert.equal(fsApi.sifReverseUrl('bad'),'');
+assert.equal(fsApi.sifReverseLink('B0GPY41JGK','US'),'<a class="sif-reverse" href="https://www.sif.com/reverse?asin=B0GPY41JGK&amp;country=US" target="_blank" rel="noopener noreferrer" title="在新标签打开 SIF 反查流量词，并自动填入该 ASIN（已登录时会自动查询，可能消耗 SIF 点数）">SIF 反查</a>');
+assert.equal(fsApi.sifReverseLink('<img>','US'),'');
+assert.match(src,/FavoritesSort\.sifReverseLink/);
+assert.match(src,/favorite-footer/);
+assert.match(html,/\.sif-reverse|favorite-footer/);
 console.log('favorites-sort frontend ok');

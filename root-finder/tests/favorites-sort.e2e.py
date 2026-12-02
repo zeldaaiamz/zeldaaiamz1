@@ -65,6 +65,30 @@ def main():
 
         # scroll a paper card? already first. also a mid-page shot of paper list
         page.screenshot(path=str(SHOT/'05-paper-full.png'), full_page=True)
+
+        # SIF 反查按钮：每张卡右下角，新标签打开带 ASIN 的反查页
+        links=page.locator('#favorites article.lane a.sif-reverse')
+        cards=page.locator('#favorites article.lane')
+        check('every card has SIF 反查', links.count()==cards.count() and links.count()>0, f'links={links.count()} cards={cards.count()}')
+        first=links.first
+        href=first.get_attribute('href') or ''
+        first_asin=(page.locator('#favorites article.lane').first.locator('a[href*="/dp/"]').first.get_attribute('href') or '')
+        import re
+        m=re.search(r'/dp/([A-Z0-9]{10})', first_asin)
+        expect_asin=m.group(1) if m else ''
+        check('sif href auto-fills asin+US', href==f'https://www.sif.com/reverse?asin={expect_asin}&country=US', href)
+        check('sif opens new tab', first.get_attribute('target')=='_blank' and 'noopener' in (first.get_attribute('rel') or ''))
+        check('label is SIF 反查', first.inner_text().strip()=='SIF 反查')
+        # 点击不取消收藏
+        n0=cards.count()
+        first.click(modifiers=['Control'])  # do not leave page; still a click
+        page.wait_for_timeout(400)
+        check('click does not remove card', page.locator('#favorites article.lane').count()==n0)
+        # 右下角特写
+        footer=page.locator('#favorites article.lane').first.locator('.favorite-footer')
+        footer.screenshot(path=str(SHOT/'06-sif-btn-closeup.png'))
+        page.locator('#favorites article.lane').first.screenshot(path=str(SHOT/'07-sif-btn-card.png'))
+        page.screenshot(path=str(SHOT/'08-sif-btn-page.png'), full_page=False)
         check('no page errors', not errs, str(errs))
         browser.close()
     if fails:

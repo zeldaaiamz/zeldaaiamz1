@@ -47,7 +47,21 @@
     const tag=showTag?`<span class="tag tag-material tag-material-${esc(material.level)}">${esc(mat)}</span>`:'';
     return `<div class="favorite-meta"><span>${esc(bits[0])}</span><span>${esc(bits[1])}</span><span>${esc(bits[2])}</span>${tag}</div>`;
   }
-  const api={materialOf,sortItems,metaLine,LABELS};
+  const ASIN_RE=/^[A-Z0-9]{10}$/;
+  function sifReverseUrl(asin,market){
+    const a=String(asin||'').trim().toUpperCase();
+    if(!ASIN_RE.test(a))return '';
+    const c=(String(market||'US').trim().toUpperCase())||'US';
+    return 'https://www.sif.com/reverse?asin='+encodeURIComponent(a)+'&country='+encodeURIComponent(c);
+  }
+  function sifReverseLink(asin,market){
+    const href=sifReverseUrl(asin,market);
+    if(!href)return '';
+    const title='在新标签打开 SIF 反查流量词，并自动填入该 ASIN（已登录时会自动查询，可能消耗 SIF 点数）';
+    return '<a class="sif-reverse" href="'+esc(href)+'" target="_blank" rel="noopener noreferrer" title="'+esc(title)+'">SIF 反查</a>';
+  }
+  const api={materialOf,sortItems,metaLine,sifReverseUrl,sifReverseLink,LABELS};
+
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   else root.FavoritesSort=api;
 })(typeof window!=='undefined'?window:globalThis);
