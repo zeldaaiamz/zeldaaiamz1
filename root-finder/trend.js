@@ -168,7 +168,13 @@ async function loadTranslations() {
 
 async function loadBoard() {
   const url = (isLocal() ? "" : apiBase()) + "/api/lane-volume-history";
-  const res = await fetch(url, { cache: "no-store" });
+  // 线上接口需要登录：与其它页面一样带上总网站的 Bearer token。
+  const headers = {};
+  if (!isLocal() && window.RootFinderSession) {
+    const token = await window.RootFinderSession.getAccessToken();
+    if (token) headers.Authorization = "Bearer " + token;
+  }
+  const res = await fetch(url, { cache: "no-store", headers });
   const text = await res.text();
   let data = {};
   try { data = JSON.parse(text); } catch (e) { data = {}; }

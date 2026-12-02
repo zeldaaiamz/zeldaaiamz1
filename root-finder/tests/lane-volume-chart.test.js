@@ -78,6 +78,13 @@ check('没有翻译时为空串', api.enrichLane({ keyword: 'unknown', series: [
 const html = fs.readFileSync(path.join(D, 'trend.html'), 'utf8');
 const js = fs.readFileSync(path.join(D, 'trend.js'), 'utf8');
 const css = fs.readFileSync(path.join(D, 'trend.css'), 'utf8');
+{
+  const tjs = fs.readFileSync(path.join(D, 'trend.js'), 'utf8');
+  check('线上读取 /api/lane-volume-history 带 Bearer token（RootFinderSession）',
+    /RootFinderSession\.getAccessToken\(\)/.test(tjs) && /Authorization\s*=\s*"Bearer "/.test(tjs) && /fetch\(url,\s*\{[^}]*headers/.test(tjs));
+  check('trend.html 引入 workspace-session.js 早于 trend.js', html.indexOf('workspace-session.js') > -1 && html.indexOf('workspace-session.js') < html.indexOf('trend.js?v='));
+  check('trend.js 缓存版本已升为 vol-spark-2', /trend\.js\?v=vol-spark-2/.test(html));
+}
 check('trend.html 引入 trend-chart.js 与 vol-spark-1', /trend-chart\.js\?v=vol-spark-1/.test(html) && /vol-spark-1/.test(html));
 check('页面拉 /api/lane-volume-history，不再作为主数据源依赖 /api/hot-lanes',
   /\/api\/lane-volume-history/.test(js) && !/\/api\/hot-lanes/.test(js));
