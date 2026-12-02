@@ -14,7 +14,7 @@ ok('index has no 人工确认入库 button or empty details shell for 待人工'
 ok('reviewExcluded panel is kept', /id="reviewExcluded"/.test(h)&&/id="reviewExcludedList"/.test(h));
 ok('quality.js does not fill a 待人工 list', !/待人工 · \$\{rows\.length\}/.test(q)&&!/qualityPendingTitle/.test(q)&&!/qualityPendingList/.test(q));
 ok('quality.js still updates 排除规则 panel only', /function renderQualityPending\(/.test(q)&&/reviewExcludedTitle/.test(q)&&/排除规则 ·/.test(q));
-ok('入选判定 unchanged: rowPass still requires no manualReview', /function rowPass\(row\)\{const m=rowMatch\(row\);return sureReason\(m\)&&!m\.manualReview\.length;\}/.test(a));
+ok('入选判定 unchanged: rowPass still requires no manualReview', /function rowPass\(row\)\{const m=rowMatch\(row\);return sureReason\(m\)&&!m\.manualReview\.length(?:&&!row\.signalRepeatExcluded&&!m\.signalSeenExcluded)?;\}/.test(a));
 ok('筛选口径 says 结果页只展示入选, not 结果分三类：入选 / 待人工', /结果页只展示入选赛道/.test(h)&&!/结果分三类：入选 \/ 待人工 \/ 排除/.test(h));
 ok('筛选口径 still notes 待人工判定（结果页不展示）', /待人工判定（结果页不展示）/.test(h));
 

@@ -21,5 +21,5 @@ check('_source carries aboveFloor (app.js + cloud.js)',/_source:\{[^}]*aboveFloo
 check('no screening(...record.floor / r.floor...) left',!/screening\(row,(record|r)\.floor/.test(a));
 check('filter option shows closed',/<option value="price_floor">高于底价（已关闭，仅旧结果）<\/option>/.test(h));
 check('chip label closed + hidden when 0',a.includes("return n||method==='price_floor'?[['price_floor','高于底价（已关闭·旧结果）',n]]:[];"));
-check('script versions bumped',/app\.js\?v=(?:dedupe-1|del50-res-1|near-dup-1)/.test(h)&&(/cloud\.js\?v=(?:dedupe-1|near-dup-1)/.test(h)));
+check('script versions bumped',/app\.js\?v=(?:dedupe-1|del50-res-1|near-dup-1|signal-seen-1)/.test(h)&&(/cloud\.js\?v=(?:dedupe-1|near-dup-1)/.test(h)));
 if(fails){console.error(fails+' failing');process.exit(1);}console.log('above-floor-off ok');

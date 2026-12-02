@@ -8,7 +8,7 @@ const index=fs.readFileSync(path.join(dir,'index.html'),'utf8');
 let fails=0;
 const ok=(n,c)=>{if(!c){fails++;console.log('FAIL',n);}else console.log('ok',n);};
 
-ok('cache bust near-dup-1', /sif-points\.js\?v=near-dup-1/.test(index) && /cloud\.js\?v=near-dup-1/.test(index) && /app\.js\?v=near-dup-1/.test(index));
+ok('cache bust near-dup-1', /sif-points\.js\?v=near-dup-1/.test(index) && /cloud\.js\?v=near-dup-1/.test(index) && /app\.js\?v=(?:near-dup-1|signal-seen-1)/.test(index));
 ok('rowDone includes skippedIp', /function rowDone\(r\)\{return !!\([^)]*skippedIp/.test(app));
 ok('statusText splits 同义 / 近义 / IP', /同义重复已跳过 \$\{dupSkipped\}/.test(app) && /近义重复已跳过 \$\{nearSkipped\}/.test(app) && /IP 侵权已排除 \$\{ipSkipped\}/.test(app));
 ok('isNearDup looks at 近义 reason', /function isNearDup\(r\)\{return String\(\(r\.skippedDuplicate\|\|\{\}\)\.reason\|\|''\)\.startsWith\('近义'\)/.test(app));
