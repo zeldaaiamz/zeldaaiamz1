@@ -40,3 +40,28 @@ body{margin:0;background:#f6f7f4;color:#17221e;font:15px/1.5 -apple-system,Blink
 .trend-empty{padding:48px 20px;text-align:center;background:#fff;border:1px dashed #e5e9e4;border-radius:12px;color:#718078;margin-top:18px}
 #trendError{color:#a04c36;padding:12px;background:#f8ece8;border-radius:10px}
 #trendError[hidden],#trendEmpty[hidden]{display:none}
+
+/* 折线图对比布局 */
+.trend-board{display:grid;grid-template-columns:minmax(240px,320px) 1fr;gap:18px;align-items:start}
+@media(max-width:860px){.trend-board{grid-template-columns:1fr}}
+.trend-side{background:#fff;border:1px solid #e5e9e4;border-radius:14px;padding:14px 14px 8px;box-shadow:0 5px 18px #22362906}
+.trend-main{background:#fff;border:1px solid #e5e9e4;border-radius:14px;padding:12px 14px 16px;box-shadow:0 5px 18px #22362906;min-width:0}
+.trend-actions{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.trend-btn{border:1px solid #dce3dc;background:#fbfcfa;color:#244b3d;border-radius:8px;padding:6px 10px;font:inherit;font-size:12px;cursor:pointer}
+.trend-btn:hover{background:#eef4e6}
+.trend-sort-note{margin:4px 0 8px;font-size:12px;color:#6d8175;font-weight:650}
+.trend-list{display:flex;flex-direction:column;max-height:560px;overflow:auto}
+.trend-item{display:flex;align-items:flex-start;gap:8px;padding:7px 4px;border-top:1px solid #f0f2ee;cursor:pointer;font-size:13px}
+.trend-item.is-empty{opacity:.55;cursor:default}
+.trend-item input{margin-top:3px}
+.trend-swatch{width:10px;height:10px;border-radius:50%;margin-top:5px;flex:none}
+.trend-item-text{display:flex;flex-direction:column;min-width:0}
+.trend-item-kw{font-weight:650;color:#17221e}
+.trend-item-vol{font-size:12px;color:#718078}
+.trend-chart-box{width:100%;min-height:280px}
+.trend-chart-svg{width:100%;height:auto;display:block}
+.trend-tip{margin-top:8px;background:#f6f7f4;border:1px solid #e5e9e4;border-radius:10px;padding:8px 12px;font-size:12px;color:#17221e;display:flex;flex-wrap:wrap;gap:8px 14px}
+.trend-tip[hidden]{display:none}
+.trend-tip strong{width:100%;color:#244b3d}
+.trend-tip span{display:inline-flex;align-items:center;gap:6px}
+.trend-tip i{width:8px;height:8px;border-radius:50%;display:inline-block}

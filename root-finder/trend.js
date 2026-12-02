@@ -1,5 +1,6 @@
-/* 赛道流量趋势：只读 /api/hot-lanes 快照，不在浏览器打 SIF。 */
+/* 赛道流量趋势：只读 /api/lane-volume-history 缓存，不在浏览器打 SIF。 */
 const $ = (id) => document.getElementById(id);
+const TC = window.TrendChart || {};
 
 function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({
@@ -15,114 +16,153 @@ function isLocal() {
   return ["localhost", "127.0.0.1"].includes(location.hostname);
 }
 
-function pct(v) {
-  if (v == null || Number.isNaN(v)) return "—";
-  return (v * 100).toFixed(1).replace(/\.0$/, "") + "%";
-}
+let board = { lanes: [] };
+let selected = new Set();
+let colorIndex = {};
 
-function num(v) {
-  if (v == null) return "—";
-  return Math.round(v).toLocaleString("en-US");
-}
-
-function liftText(v) {
-  const text = pct(v);
-  if (text === "—") return text;
-  return v >= 0 ? "+" + text : text;
-}
-
-function spark(points) {
-  if (!points || points.length < 2) return "";
-  const vals = points.map((p) => Number(p.volume) || 0);
-  const max = Math.max(...vals);
-  const min = Math.min(...vals);
-  const span = Math.max(max - min, 1);
-  const w = 640, h = 120, pad = 8;
-  const coords = vals.map((v, i) => {
-    const x = pad + (i * (w - pad * 2)) / (vals.length - 1);
-    const y = h - pad - ((v - min) / span) * (h - pad * 2);
-    return [x, y];
+function assignColors(lanes) {
+  colorIndex = {};
+  (TC.sortLanes || ((x) => x))(lanes).forEach((row, i) => {
+    colorIndex[row.keyword] = i;
   });
-  const d = coords.map(([x, y]) => x.toFixed(1) + "," + y.toFixed(1)).join(" ");
-  const last = coords[coords.length - 1];
-  const firstDate = points[0].date;
-  const lastDate = points[points.length - 1].date;
-  return `<svg class="trend-chart" viewBox="0 0 ${w} ${h}" role="img" aria-label="周搜索量趋势">
-    <polyline points="${d}"></polyline>
-    <circle cx="${last[0]}" cy="${last[1]}" r="3.5"></circle>
-  </svg><div class="trend-axis"><span>${firstDate}</span><span>${lastDate}</span></div>`;
 }
 
-function asins(rows) {
-  if (!rows || !rows.length) return "<p class='trend-meta'>没有上架不超过 180 天的前 20 链接。</p>";
-  const items = rows.map((row) => {
-    const asin = esc(row.asin || "");
-    return `<li>
-      <a href="https://www.amazon.com/dp/${asin}" target="_blank" rel="noopener">${asin}</a>
-      <div>上架 ${esc(row.first_available_day || "—")} · ${row.age_days} 天 · 自然份额 ${pct(row.organic_share)}</div>
-    </li>`;
+function filteredLanes() {
+  const q = (($("trendQ") && $("trendQ").value) || "").trim().toLowerCase();
+  const rows = (TC.sortLanes || ((x) => x))(board.lanes || []);
+  if (!q) return rows;
+  return rows.filter((r) => (r.keyword || "").toLowerCase().includes(q));
+}
+
+function renderList() {
+  const rows = filteredLanes();
+  const fmt = TC.formatVolume || String;
+  $("trendList").innerHTML = rows.map((row) => {
+    const checked = selected.has(row.keyword) ? "checked" : "";
+    const color = (TC.colorFor && TC.colorFor(colorIndex[row.keyword] || 0)) || "#244b3d";
+    const muted = row.latest_volume == null ? " is-empty" : "";
+    const vol = fmt(row.latest_volume);
+    const date = row.latest_date ? ` · ${esc(row.latest_date)}` : "";
+    return `<label class="trend-item${muted}">
+      <input type="checkbox" data-keyword="${esc(row.keyword)}" ${checked} ${row.latest_volume == null ? "disabled" : ""}>
+      <span class="trend-swatch" style="background:${color}"></span>
+      <span class="trend-item-text">
+        <span class="trend-item-kw">${esc(row.keyword)}</span>
+        <span class="trend-item-vol">${vol}${date}</span>
+      </span>
+    </label>`;
   }).join("");
-  return `<ul class="trend-asins">${items}</ul>`;
+  const all = board.lanes || [];
+  const q = (($("trendQ") && $("trendQ").value) || "").trim();
+  $("trendCount").textContent = q
+    ? `显示 ${rows.length} / ${all.length}，已勾选 ${selected.size}`
+    : `共 ${all.length} 条，已勾选 ${selected.size}（按搜索量降序）`;
+  $("trendEmpty").hidden = all.length > 0;
 }
 
-function card(row) {
-  const tags = [];
-  if (row.no_yoy) tags.push('<span class="trend-tag warn">无同比</span>');
-  else tags.push('<span class="trend-tag">同比 ' + pct(row.yoy) + "</span>");
-  tags.push('<span class="trend-tag">N180 ' + row.n180 + "</span>");
-  return `<article class="trend-lane" data-keyword="${esc(row.keyword)}">
-    <div>
-      <h2>${esc(row.keyword)}</h2>
-      <div class="trend-tags">${tags.join("")}</div>
-    </div>
-    <div class="trend-metrics">
-      <div class="trend-metric">最新周搜索量<b>${num(row.latest_volume)}</b></div>
-      <div class="trend-metric">近4周 vs 前4周<b>${liftText(row.last4_vs_prev4)}</b></div>
-      <div class="trend-metric">新链接（≤180天）<b>${row.n180}（4周前 ${row.n180_4w_ago}）</b></div>
-      <div class="trend-metric">新品自然份额<b>${pct(row.s180)}</b></div>
-    </div>
-    <details>
-      <summary>搜索量趋势与进入前 20 的新链接</summary>
-      ${spark(row.volume_points)}
-      ${asins(row.new_asins)}
-    </details>
-  </article>`;
+function renderChart() {
+  const vis = (TC.visibleLanes || ((lanes, sel) => lanes.filter((r) => sel.includes(r.keyword))))(filteredLanes(), [...selected]);
+  const html = TC.renderChartSvg
+    ? TC.renderChartSvg(vis, { colorIndex })
+    : "";
+  $("trendChart").innerHTML = html;
+  const range = (board.date_range || {});
+  const start = range.start || (TC.dateRange && TC.dateRange(vis).start);
+  const end = range.end || (TC.dateRange && TC.dateRange(vis).end);
+  $("trendAxisMeta").textContent = vis.length && start && end
+    ? `横轴：周（${start} 至 ${end}） · 纵轴：ABA 搜索量 · ${vis.length} 条赛道`
+    : "勾选赛道后显示折线对比";
+  bindChartHover(vis);
 }
 
-let board = { listed: [] };
+function bindChartHover(vis) {
+  const svg = $("trendChart").querySelector("svg");
+  const tip = $("trendTip");
+  if (!svg || !tip || !vis.length || !TC.parseDay) {
+    tip.hidden = true;
+    return;
+  }
+  const range = TC.dateRange(vis);
+  if (!range.start) return;
+  const t0 = TC.parseDay(range.start);
+  const t1 = TC.parseDay(range.end);
+  const pad = { l: 64, r: 16, t: 18, b: 40 };
+  const fmt = TC.formatVolume || String;
+  svg.onmousemove = (ev) => {
+    const box = svg.getBoundingClientRect();
+    const x = ev.clientX - box.left;
+    const w = box.width;
+    const innerW = w * (900 - pad.l - pad.r) / 900;
+    const left = w * pad.l / 900;
+    const rel = Math.min(1, Math.max(0, (x - left) / innerW));
+    const t = t0 + rel * Math.max(t1 - t0, 1);
+    const day = new Date(t).toISOString().slice(0, 10);
+    const rows = vis.map((lane) => {
+      const p = TC.nearestPoint(lane, day);
+      return { keyword: lane.keyword, date: p && p.date, volume: p && p.volume, color: TC.colorFor(colorIndex[lane.keyword] || 0) };
+    });
+    const when = rows.find((r) => r.date)?.date || day;
+    tip.hidden = false;
+    tip.innerHTML = `<strong>${esc(when)}</strong>` + rows.map((r) =>
+      `<span><i style="background:${r.color}"></i>${esc(r.keyword)} ${fmt(r.volume)}</span>`
+    ).join("");
+  };
+  svg.onmouseleave = () => { tip.hidden = true; };
+}
 
 function render() {
-  const q = ($("trendQ").value || "").trim().toLowerCase();
-  const rows = (board.listed || []).filter((r) => !q || (r.keyword || "").toLowerCase().includes(q));
-  $("trendList").innerHTML = rows.map(card).join("");
-  $("trendEmpty").hidden = rows.length > 0;
-  $("trendCount").textContent = q ? `显示 ${rows.length} / ${board.listed_count || 0}` : "";
+  renderList();
+  renderChart();
+}
+
+function checkKeywords(keywords) {
+  selected = new Set(keywords);
+  render();
+}
+
+function bootEvents() {
+  $("trendQ").addEventListener("input", render);
+  $("trendList").addEventListener("change", (ev) => {
+    const el = ev.target;
+    if (!el || el.type !== "checkbox") return;
+    const kw = el.getAttribute("data-keyword");
+    if (el.checked) selected.add(kw);
+    else selected.delete(kw);
+    render();
+  });
+  $("trendCheckTop").addEventListener("click", () => {
+    checkKeywords((TC.defaultChecked || (() => []))(filteredLanes(), TC.DEFAULT_CHECKED_N || 6));
+  });
+  $("trendCheckAll").addEventListener("click", () => {
+    checkKeywords(filteredLanes().filter((r) => r.latest_volume != null).map((r) => r.keyword));
+  });
+  $("trendCheckNone").addEventListener("click", () => checkKeywords([]));
 }
 
 async function boot() {
+  bootEvents();
   try {
     const tokenFn = (!isLocal() && window.RootFinderSession)
       ? () => window.RootFinderSession.getAccessToken()
       : null;
     if (window.RootFinderFetch) {
-      board = await window.RootFinderFetch.request(apiBase(), "/api/hot-lanes", undefined, tokenFn);
+      board = await window.RootFinderFetch.request(apiBase(), "/api/lane-volume-history", undefined, tokenFn);
     } else {
       const headers = {};
       if (tokenFn) headers.Authorization = "Bearer " + await tokenFn();
-      const res = await fetch(apiBase() + "/api/hot-lanes", { cache: "no-store", headers });
+      const res = await fetch(apiBase() + "/api/lane-volume-history", { cache: "no-store", headers });
       if (!res.ok) throw new Error("接口 " + res.status);
       board = await res.json();
     }
-    const week = board.current_week_start || "—";
+    board.lanes = (TC.sortLanes || ((x) => x))(board.lanes || []);
+    assignColors(board.lanes);
+    selected = new Set((TC.defaultChecked || (() => []))(board.lanes, TC.DEFAULT_CHECKED_N || 6));
+    const range = board.date_range || {};
     $("trendStatus").innerHTML = [
-      ["上榜", board.listed_count ?? 0],
-      ["监控", board.monitored ?? 0],
-      ["数据周", week],
-    ].map(([k, v]) => `<div class="trend-stat"><b>${v}</b><span>${k}</span></div>`).join("");
-    if (board.exclude_summary && Object.keys(board.exclude_summary).length) {
-      const bits = Object.entries(board.exclude_summary).map(([k, n]) => `${k} ${n}`).join(" · ");
-      $("trendStatus").insertAdjacentHTML("beforeend", `<div class="trend-stat"><b>${board.excluded_count}</b><span>未上榜（${bits}）</span></div>`);
-    }
+      ["赛道", board.lanes.length],
+      ["已有缓存", board.cached_count ?? board.lanes.filter((r) => r.cached).length],
+      ["数据周", range.end || "—"],
+    ].map(([k, v]) => `<div class="trend-stat"><b>${esc(v)}</b><span>${esc(k)}</span></div>`).join("");
     render();
   } catch (err) {
     $("trendError").hidden = false;
@@ -130,5 +170,4 @@ async function boot() {
   }
 }
 
-$("trendQ").addEventListener("input", render);
 boot();

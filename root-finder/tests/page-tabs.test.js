@@ -41,8 +41,8 @@ check('trend hero heading uses 赛道流量趋势', /<h1>[^<]*赛道流量趋势
 check('index still has search + results + app.js', /id="results"/.test(index) && /id="methodTabs"/.test(index) && /app\.js\?v=(?:dedupe-1|del50-res-1|near-dup-1)/.test(index));
 check('library still has score sort + library.js', /id="scoreSort"/.test(library) && /library\.js\?v=(?:score-v0-2|product-upgrade-\d+)/.test(library) && /id="topics"/.test(library));
 check('index keeps 潜力单品', /favorites\.html/.test(index) && /潜力单品/.test(index));
-check('trend.js reads /api/hot-lanes via ROOT_FINDER_API_BASE', /ROOT_FINDER_API_BASE/.test(trendJs) && /\/api\/hot-lanes/.test(trendJs));
-check('trend.js shows 无同比', /无同比/.test(trendJs));
+check('trend.js reads /api/lane-volume-history via ROOT_FINDER_API_BASE', /ROOT_FINDER_API_BASE/.test(trendJs) && /\/api\/lane-volume-history/.test(trendJs));
+check('trend page supports 勾选对比', /checkbox|勾选/.test(trend + trendJs));
 check('page-tabs.css rows, not column (avoid library nav clash)', /nav\.page-tabs/.test(tabsCss) && /flex-direction:\s*row/.test(tabsCss));
 check('no 待人工 on trend page', !trend.includes('待人工'));
 
