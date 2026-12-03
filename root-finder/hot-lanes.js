@@ -79,11 +79,11 @@
       <dl class="hot-metrics">
         <div><dt>近4周比前4周</dt><dd class="up">${esc(pct(row.last4_vs_prev4))}</dd></div>
         <div><dt>${esc(y.label)}</dt><dd class="up">${esc(y.value)}</dd></div>
-        <div><dt>前20里上架≤180天（4周前→本周）</dt><dd>${esc(row.n180_4w_ago ?? "—")} → <b>${esc(row.n180 ?? "—")}</b><small>${esc(deltaTxt)}</small></dd></div>
+        <div><dt>新链接数（4周前→本周）</dt><dd>${esc(row.n180_4w_ago ?? "—")} → <b>${esc(row.n180 ?? "—")}</b><small>${esc(deltaTxt)}</small></dd></div>
         <div><dt>新链接拿走的自然份额</dt><dd>${esc(share(row.s180))}</dd></div>
         <div><dt>最新周搜索量</dt><dd>${esc(num(row.latest_volume))}</dd></div>
       </dl>
-      <div class="hot-new"><span class="hot-new-label">前20里的新链接</span>${newAsinChips(row)}</div>
+      <div class="hot-new"><span class="hot-new-label" title="自然流量份额前20里、上架≤180天的 ASIN；数字是上架天数">前20里的新链接</span>${newAsinChips(row)}</div>
       <button type="button" class="hot-open" data-keyword="${esc(row.keyword)}">看搜索量折线 ↓</button>
     </article>`;
   }
@@ -97,7 +97,12 @@
     bits.push(`监控 ${esc(st.monitored ?? data.monitored ?? 0)} 词 → 搜索量过线 ${esc(st.volume_pass ?? "—")} → 两条都满足 ${esc(data.listed_count ?? 0)}`);
     if (run && run.at) bits.push(`上次刷新 ${esc(String(run.at).slice(0, 16))}（北京时间）`);
     if (data.week_spend != null) bits.push(`本周已用 ${esc(data.week_spend)} 点`);
-    return bits.join(" · ");
+    let line = bits.join(" · ");
+    const warn = [];
+    if (run && run.stopped) warn.push(`上次刷新提前停止：${esc(run.stopped)}`);
+    if (st.competition_missing) warn.push(`${esc(st.competition_missing)} 个搜索量过线的词还没查到竞争快照，按缺数据排除`);
+    if (warn.length) line += `<span class="hot-warn">${warn.join("；")}</span>`;
+    return line;
   }
 
   function renderExcluded(data) {

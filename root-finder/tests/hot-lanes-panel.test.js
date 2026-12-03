@@ -35,7 +35,7 @@ check('卡片数 = 上榜数', (out.match(/class="hot-card"/g) || []).length ===
 check('显示中文名', out.includes('可种植日历'));
 check('近4周涨幅与同比', out.includes('+47%') && out.includes('+553%'));
 check('无同比的词标「无同比」并显示 12 周对比', out.includes('无同比') && out.includes('+7.7%'));
-check('N180 4周前→本周', /5 → <b>6<\/b>/.test(out));
+check('N180 4周前→本周', /5 → <b>6<\/b>/.test(out) && out.includes('新链接数（4周前→本周）'));
 check('漏斗计数 73 → 21 → 2', out.includes('监控 73 词 → 搜索量过线 21 → 两条都满足 2'));
 check('数据周与对比周', out.includes('数据周 2026-11-22～11-28') && out.includes('2026-10-25'));
 check('上次刷新与本周点数', out.includes('上次刷新 2026-12-03 13:40') && out.includes('本周已用 129 点'));
@@ -50,6 +50,9 @@ check('非法 ASIN 不生成链接', !/amazon\.com\/dp\/&quot;/.test(xss));
 const many = HL.renderPanel({ listed: [row('a', { new_asins: Array.from({ length: 9 }, (_, i) => ({ asin: 'B0AAAAAAB' + i, organic_share: i / 100, age_days: i })) })], last_run: { at: 'x' } }, {});
 check('新链接最多 6 个，其余 +N', (many.match(/class="hot-asin"/g) || []).length === 6 && many.includes('+3'));
 
+const stopped = HL.renderPanel({ listed: [], last_run: { at: '2026-12-08 10:01', stopped: 'competition 达到扣点上限' }, stages: { monitored: 80, volume_pass: 30, competition_missing: 4 } }, {});
+check('上限提前停止要明说，没查到的按缺数据排除', stopped.includes('上次刷新提前停止：competition 达到扣点上限') && stopped.includes('4 个搜索量过线的词还没查到竞争快照'));
+check('正常时不显示警告', !out.includes('hot-warn'));
 check('从未跑过：空态说明', HL.renderPanel({ listed: [], last_run: null, stages: { monitored: 73 } }, {}).includes('还没有跑过每周刷新'));
 check('跑过但 0 个：明确空态，不编造', HL.renderPanel({ listed: [], last_run: { at: '2026-12-08 10:00' }, exclude_summary: { 'x': 3 } }, {}).includes('这一周没有两条都满足的赛道'));
 check('读取失败不影响折线', HL.renderError('读取失败（401）').includes('下面的搜索量折线不受影响'));
@@ -59,6 +62,7 @@ check('trend.html 有面板、筛选开关并先加载 hot-lanes.js', html.inclu
 check('trend.js 只读 /api/hot-lanes，带登录 token，不含 SIF 密钥', js.includes('"/api/hot-lanes"') && js.includes('Authorization') && !/SIF_SECRET|secret-key|sif_key/i.test(js + src));
 check('hot-lanes 读取失败不会挡住折线（独立 try）', /async function startHot[\s\S]*catch \(e\)[\s\S]*renderError/.test(js));
 check('页面与脚本不出现「热门赛道」字样（沿用赛道流量趋势命名）', !html.includes('热门赛道') && !js.includes('热门赛道') && !src.includes('热门赛道'));
+check('开关不复用排序按钮的类（排序会重写 .trend-sort-btn 的文字）', /<button[^>]*id="hotOnly"[^>]*>/.test(html) && !/<button[^>]*id="hotOnly"[^>]*trend-sort-btn/.test(html) && !/class="[^"]*trend-sort-btn[^"]*"[^>]*id="hotOnly"/.test(html));
 check('缓存版本号已更新', html.includes('trend.js?v=hot-weekly-1') && html.includes('trend.css?v=hot-weekly-1'));
 
 console.log(fails ? `\n${fails} failed` : '\nall passed');

@@ -102,5 +102,9 @@ html,body{margin:0;background:#f6f7f4;color:#17221e;font:15px/1.5 -apple-system,
 .hot-excl li{background:#f4f6f2;border-radius:8px;padding:3px 8px;display:flex;gap:6px}
 .hot-excl li b{color:#17221e}
 .hot-badge{display:inline-block;margin-left:6px;font-size:10.5px;font-weight:700;border-radius:6px;padding:1px 6px;background:#244b3d;color:#d9ef85;vertical-align:2px}
+.hot-only{border:1px solid #dce3dc;background:#fbfcfa;color:#244b3d;border-radius:8px;padding:6px 10px;font:inherit;font-size:12px;cursor:pointer}
+.hot-only:hover{background:#eef4e6}
+.hot-only.is-active{background:#244b3d;border-color:#244b3d;color:#d9ef85;font-weight:700}
 .hot-only[hidden]{display:none}
 @media(max-width:800px){.hot-panel{padding:14px 12px}.hot-grid{grid-template-columns:1fr}}
+.hot-warn{display:block;margin-top:4px;color:#9a5a00;font-weight:650}
