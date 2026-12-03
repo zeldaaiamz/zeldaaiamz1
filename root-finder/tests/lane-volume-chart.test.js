@@ -83,11 +83,11 @@ const css = fs.readFileSync(path.join(D, 'trend.css'), 'utf8');
   check('线上读取 /api/lane-volume-history 带 Bearer token（RootFinderSession）',
     /RootFinderSession\.getAccessToken\(\)/.test(tjs) && /Authorization\s*=\s*"Bearer "/.test(tjs) && /fetch\(url,\s*\{[^}]*headers/.test(tjs));
   check('trend.html 引入 workspace-session.js 早于 trend.js', html.indexOf('workspace-session.js') > -1 && html.indexOf('workspace-session.js') < html.indexOf('trend.js?v='));
-  check('trend.js 缓存版本已升为 vol-spark-2', /trend\.js\?v=vol-spark-2/.test(html));
+  check('trend.js 缓存版本已升级（vol-spark-2 之后为 hot-weekly-1）', /trend\.js\?v=(vol-spark-2|hot-weekly-1)/.test(html));
 }
 check('trend.html 引入 trend-chart.js 与 vol-spark-1', /trend-chart\.js\?v=vol-spark-1/.test(html) && /vol-spark-1/.test(html));
-check('页面拉 /api/lane-volume-history，不再作为主数据源依赖 /api/hot-lanes',
-  /\/api\/lane-volume-history/.test(js) && !/\/api\/hot-lanes/.test(js));
+check('折线主数据仍是 /api/lane-volume-history；/api/hot-lanes 只给顶部「两条都满足」面板',
+  /\/api\/lane-volume-history/.test(js) && /async function loadBoard\(\)[^]*?\/api\/lane-volume-history/.test(js) && !/async function loadBoard\(\)[^}]*\/api\/hot-lanes/.test(js));
 check('表格每行一张图，不再用多线勾选对比', /id="trendBody"/.test(html) && /周搜索趋势/.test(html) && !/checkbox/.test(html + js));
 check('可按搜索量和同比排序', /data-sort="volume"/.test(html) && /data-sort="yoy"/.test(html) && /setSort\("yoy"\)/.test(js));
 check('点击行可展开全部历史', /toggleOpen|全部历史/.test(js) && /renderFullHistorySvg/.test(src));

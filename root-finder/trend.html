@@ -7,7 +7,7 @@
   <title>赛道流量趋势 · Root Finder</title>
   <link rel="stylesheet" href="history.css?v=vol-spark-1">
   <link rel="stylesheet" href="page-tabs.css?v=vol-spark-1">
-  <link rel="stylesheet" href="trend.css?v=vol-spark-1">
+  <link rel="stylesheet" href="trend.css?v=hot-weekly-1">
 </head>
 <body>
   <main class="shell">
@@ -20,8 +20,9 @@
       <section class="trend-hero">
         <p class="eyebrow">AMAZON US · ABA 周搜索量</p>
         <h1>赛道流量趋势</h1>
-        <p>每个赛道单独一张近 52 周迷你图：绿线是最近 52 周搜索量，橙线是去年同期（同一纵轴、按周对齐）。末点标出最新周数值和同比（对比 52 周前同周）。默认按最新周搜索量从高到低排序，可改按同比排序。点一行可展开全部历史。打开本页只读已缓存数据，不会扣 SIF 点。</p>
+        <p>每个赛道单独一张近 52 周迷你图：绿线是最近 52 周搜索量，橙线是去年同期（同一纵轴、按周对齐）。末点标出最新周数值和同比（对比 52 周前同周）。默认按最新周搜索量从高到低排序，可改按同比排序。点一行可展开全部历史。最上面是每周二自动筛出的「两条都满足」的赛道。打开本页只读已缓存数据，不会扣 SIF 点。</p>
       </section>
+      <section id="hotLanes" class="hot-panel" aria-label="两条都满足的赛道" aria-live="polite"><p class="hot-meta">正在读取两条都满足的赛道…</p></section>
       <div id="trendStatus" class="trend-stats" role="status">正在读取搜索量缓存…</div>
       <p id="trendError" hidden></p>
       <div class="trend-toolbar">
@@ -31,6 +32,7 @@
           <button type="button" class="trend-sort-btn is-active" data-sort="volume" id="sortVolume">搜索量</button>
           <button type="button" class="trend-sort-btn" data-sort="yoy" id="sortYoy">同比</button>
         </div>
+        <button type="button" id="hotOnly" class="trend-sort-btn hot-only" aria-pressed="false" hidden>只看两条都满足（<span id="hotOnlyCount">0</span>）</button>
         <p id="trendCount" class="trend-meta"></p>
         <p class="trend-legend"><i class="lg"></i>近 52 周　<i class="lo"></i>去年同期</p>
       </div>
@@ -58,6 +60,7 @@
   <script src="api-config.js"></script>
   <script src="api-fetch.js?v=timeout-1"></script>
   <script src="trend-chart.js?v=vol-spark-1"></script>
-  <script src="trend.js?v=vol-spark-2"></script>
+  <script src="hot-lanes.js?v=hot-weekly-1"></script>
+  <script src="trend.js?v=hot-weekly-1"></script>
 </body>
 </html>

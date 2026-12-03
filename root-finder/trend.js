@@ -1,6 +1,8 @@
-/* 赛道流量趋势：只读 /api/lane-volume-history 缓存，表格内每行一张迷你图。 */
+/* 赛道流量趋势：只读 /api/lane-volume-history 缓存，表格内每行一张迷你图；
+   顶部「两条都满足的赛道」只读 /api/hot-lanes（每周定时任务算好的结果）。打开页面都不扣 SIF 点。 */
 const $ = (id) => document.getElementById(id);
 const TC = window.TrendChart || {};
+const HL = window.HotLanes || null;
 
 function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({
@@ -22,6 +24,9 @@ let sortKey = "volume";
 let sortDir = "desc";
 let openKey = "";
 let enrichCache = [];
+let hotSet = new Set();
+let hotOnly = false;
+let hotLoaded = false;
 
 function applySortButtons() {
   document.querySelectorAll(".trend-sort-btn").forEach((btn) => {
@@ -35,13 +40,18 @@ function applySortButtons() {
 
 function filtered() {
   const q = (($("trendQ") && $("trendQ").value) || "").trim().toLowerCase();
-  const rows = TC.sortLanes(enrichCache, { key: sortKey, dir: sortDir });
+  let rows = TC.sortLanes(enrichCache, { key: sortKey, dir: sortDir });
+  if (hotOnly) rows = rows.filter((r) => hotSet.has(normKw(r.keyword)));
   if (!q) return rows;
   return rows.filter((r) => {
     const kw = String(r.keyword || "").toLowerCase();
     const tr = String(r.translation || "").toLowerCase();
     return kw.includes(q) || tr.includes(q);
   });
+}
+
+function normKw(s) {
+  return String(s || "").trim().toLowerCase().split(/\s+/).filter(Boolean).join(" ");
 }
 
 function renderStats() {
@@ -66,10 +76,11 @@ function renderTable() {
   const rows = filtered();
   const body = $("trendBody");
   const empty = $("trendEmpty");
-  $("trendCount").textContent = `共 ${rows.length} 条` + (sortKey === "yoy" ? "（按同比排序）" : "（按搜索量排序）");
+  $("trendCount").textContent = `共 ${rows.length} 条` + (hotOnly ? "（只看两条都满足）" : "") + (sortKey === "yoy" ? "（按同比排序）" : "（按搜索量排序）");
   applySortButtons();
   if (!rows.length) {
     body.innerHTML = "";
+    empty.textContent = hotOnly && hotLoaded ? "两条都满足的赛道在当前筛选下没有结果。" : "没有可展示的赛道。缓存里还没有这些词的搜索量历史。";
     empty.hidden = false;
     return;
   }
@@ -86,7 +97,7 @@ function renderTable() {
     </tr>` : "";
     return `<tr class="trend-row${open ? " is-open" : ""}" data-keyword="${esc(row.keyword)}" tabindex="0">
       <td class="trend-idx">${i + 1}</td>
-      <td><div class="trend-kw">${esc(row.keyword)}</div>${tr}</td>
+      <td><div class="trend-kw">${esc(row.keyword)}${hotSet.has(normKw(row.keyword)) ? '<span class="hot-badge" title="搜索量在涨 + 新链接在进自然流量前20">两条都满足</span>' : ""}</div>${tr}</td>
       <td>${spark}</td>
     </tr>${expand}`;
   }).join("");
@@ -103,8 +114,39 @@ function toggleOpen(keyword) {
   renderTable();
 }
 
+function setHotOnly(on) {
+  hotOnly = !!on;
+  const btn = $("hotOnly");
+  if (btn) {
+    btn.classList.toggle("is-active", hotOnly);
+    btn.setAttribute("aria-pressed", hotOnly ? "true" : "false");
+  }
+}
+
+function openFromPanel(keyword) {
+  if (hotOnly && !hotSet.has(normKw(keyword))) setHotOnly(false);
+  if ($("trendQ").value && !String(keyword).toLowerCase().includes($("trendQ").value.trim().toLowerCase())) $("trendQ").value = "";
+  openKey = keyword;
+  renderTable();
+  const rows = Array.from(document.querySelectorAll("tr.trend-row"));
+  const row = rows.find((r) => r.getAttribute("data-keyword") === keyword);
+  if (row) {
+    row.scrollIntoView({ behavior: "smooth", block: "center" });
+    row.focus({ preventScroll: true });
+  }
+}
+
 function bind() {
   $("trendQ").addEventListener("input", renderTable);
+  const only = $("hotOnly");
+  if (only) only.addEventListener("click", () => { setHotOnly(!hotOnly); renderTable(); });
+  const panel = $("hotLanes");
+  if (panel) panel.addEventListener("click", (e) => {
+    const btn = e.target.closest(".hot-open");
+    if (!btn) return;
+    setHotOnly(false);
+    openFromPanel(btn.getAttribute("data-keyword"));
+  });
   $("sortVolume").addEventListener("click", () => setSort("volume"));
   $("sortYoy").addEventListener("click", () => setSort("yoy"));
   $("sortSpark").addEventListener("click", () => setSort(sortKey));
@@ -166,15 +208,50 @@ async function loadTranslations() {
   }
 }
 
-async function loadBoard() {
-  const url = (isLocal() ? "" : apiBase()) + "/api/lane-volume-history";
-  // 线上接口需要登录：与其它页面一样带上总网站的 Bearer token。
+// 线上接口需要登录：与其它页面一样带上总网站的 Bearer token（只放登录 token，不放 SIF 密钥）。
+async function authHeaders() {
   const headers = {};
   if (!isLocal() && window.RootFinderSession) {
     const token = await window.RootFinderSession.getAccessToken();
     if (token) headers.Authorization = "Bearer " + token;
   }
-  const res = await fetch(url, { cache: "no-store", headers });
+  return headers;
+}
+
+async function loadHot() {
+  const url = (isLocal() ? "" : apiBase()) + "/api/hot-lanes";
+  const res = await fetch(url, { cache: "no-store", headers: await authHeaders() });
+  const text = await res.text();
+  let data = {};
+  try { data = JSON.parse(text); } catch (e) { data = {}; }
+  if (!res.ok) throw new Error((data && data.error) || ("读取失败（" + res.status + "）"));
+  return data;
+}
+
+async function startHot(translationsReady) {
+  const panel = $("hotLanes");
+  if (!panel || !HL) return;
+  try {
+    const pack = await Promise.all([loadHot(), translationsReady]);
+    const data = pack[0] || {};
+    hotSet = HL.listedSet(data);
+    hotLoaded = true;
+    panel.innerHTML = HL.renderPanel(data, pack[1] || {});
+    const only = $("hotOnly");
+    if (only) {
+      only.hidden = !hotSet.size;
+      $("hotOnlyCount").textContent = String(hotSet.size);
+    }
+    renderTable();
+  } catch (e) {
+    panel.innerHTML = HL.renderError(e.message || String(e));
+  }
+}
+
+async function loadBoard() {
+  const url = (isLocal() ? "" : apiBase()) + "/api/lane-volume-history";
+  // 线上接口需要登录：与其它页面一样带上总网站的 Bearer token。
+  const res = await fetch(url, { cache: "no-store", headers: await authHeaders() });
   const text = await res.text();
   let data = {};
   try { data = JSON.parse(text); } catch (e) { data = {}; }
@@ -184,8 +261,10 @@ async function loadBoard() {
 
 async function start() {
   bind();
+  const translationsReady = loadTranslations();
+  startHot(translationsReady);
   try {
-    const pack = await Promise.all([loadBoard(), loadTranslations()]);
+    const pack = await Promise.all([loadBoard(), translationsReady]);
     board = pack[0] || { lanes: [] };
     translations = pack[1] || {};
     enrichCache = (board.lanes || []).map((row) => TC.enrichLane(row, translations));
