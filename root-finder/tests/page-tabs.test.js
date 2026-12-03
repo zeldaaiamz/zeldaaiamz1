@@ -6,6 +6,7 @@ const index = fs.readFileSync(path.join(D, 'index.html'), 'utf8');
 const library = fs.readFileSync(path.join(D, 'library.html'), 'utf8');
 const trend = fs.readFileSync(path.join(D, 'trend.html'), 'utf8');
 const trendJs = fs.readFileSync(path.join(D, 'trend.js'), 'utf8');
+const research = fs.readFileSync(path.join(D, 'research.html'), 'utf8');
 const tabsCss = fs.readFileSync(path.join(D, 'page-tabs.css'), 'utf8');
 
 let fails = 0;
@@ -15,18 +16,18 @@ const check = (n, ok, info = '') => {
 };
 
 const TAB_RE = /class="page-tabs"/;
-const NAMES = ['选赛道', '赛道库', '赛道流量趋势'];
+const NAMES = ['选赛道', '赛道库', '赛道流量趋势', '市场调研'];
 
 function tabLinks(html) {
   const m = html.match(/<nav class="page-tabs"[^>]*>[\s\S]*?<\/nav>/);
   return m ? m[0] : '';
 }
 
-for (const [name, html] of [['index', index], ['library', library], ['trend', trend]]) {
+for (const [name, html] of [['index', index], ['library', library], ['trend', trend], ['research', research]]) {
   const nav = tabLinks(html);
   check(name + ' has page-tabs nav', TAB_RE.test(html) && nav.length > 0, nav.slice(0, 80));
   for (const label of NAMES) {
-    check(name + ' tab label: ' + label, nav.includes(label) && new RegExp('href="(?:\\.\\/|library\\.html|trend\\.html)"[^>]*>\\s*' + label).test(nav) || nav.includes('>' + label + '<') || nav.includes('>' + label + '</a>'), nav);
+    check(name + ' tab label: ' + label, nav.includes(label) && new RegExp('href="(?:\\.\\/|library\\.html|trend\\.html|research\\.html)"[^>]*>\\s*' + label).test(nav) || nav.includes('>' + label + '<') || nav.includes('>' + label + '</a>'), nav);
   }
   check(name + ' does not say 热门赛道', !html.includes('热门赛道') && (name !== 'trend' || !trendJs.includes('热门赛道')));
   check(name + ' links page-tabs.css', /page-tabs\.css/.test(html));
@@ -45,6 +46,10 @@ check('trend.js reads /api/lane-volume-history via ROOT_FINDER_API_BASE', /ROOT_
 check('trend page is a per-lane sparkline table', /trendBody|周搜索趋势/.test(trend) && /迷你|同比|52 周/.test(trend + trendJs) && !/checkbox/.test(trend + trendJs));
 check('page-tabs.css rows, not column (avoid library nav clash)', /nav\.page-tabs/.test(tabsCss) && /flex-direction:\s*row/.test(tabsCss));
 check('no 待人工 on trend page', !trend.includes('待人工'));
+check('research current tab is 市场调研', /<a[^>]*aria-current="page"[^>]*>\s*市场调研/.test(tabLinks(research)));
+check('research page title uses 市场调研', /<title>[^<]*市场调研/.test(research));
+check('all four pages link to research.html', [index, library, trend, research].every(h => /research\.html/.test(tabLinks(h))));
+
 
 if (fails) {
   console.error('FAILED', fails);

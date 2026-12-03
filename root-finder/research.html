@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f6f7f4">
+  <title>市场调研 · Root Finder</title>
+  <link rel="stylesheet" href="history.css?v=mr-1">
+  <link rel="stylesheet" href="page-tabs.css?v=mr-1">
+  <link rel="stylesheet" href="research.css?v=mr-1">
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <div class="brand"><div class="mark">↗</div><span>ROOT FINDER <span style="color:#91a197;font-weight:500">/ 选品雷达</span></span></div>
+      <nav class="page-tabs" aria-label="选赛道分页"><a href="./">选赛道</a><a href="library.html">赛道库</a><a href="trend.html">赛道流量趋势</a><a href="research.html" aria-current="page">市场调研</a></nav>
+      <a class="small-button" href="favorites.html">♡ 潜力单品</a>
+    </header>
+
+    <section class="rs-hero">
+      <p class="eyebrow">AMAZON US · 夹具预览 · 不扣点</p>
+      <h1>市场调研</h1>
+    </section>
+    <div class="rs-search">
+      <input id="researchQ" type="search" placeholder="输入关键词，或从左侧选择夹具词" aria-label="关键词">
+      <span class="rs-site">美国站</span>
+      <button type="button" class="rs-run" id="researchRun">开始调研</button>
+    </div>
+
+    <div class="rs-layout">
+      <aside class="rs-side">
+        <h2>选赛道 / 关键词</h2>
+        <div id="researchSide"></div>
+        <p class="rs-hint">预览只提供夹具词。点「开始调研」只读本地快照，不调用西柚或 Sorftime，不扣点。</p>
+      </aside>
+      <section class="rs-main">
+        <div id="researchBanner" class="rs-banner" hidden></div>
+        <p id="researchError" class="rs-error" hidden></p>
+        <div id="researchEmpty" class="rs-empty">先选择左侧夹具词，再点「开始调研」。本页是可预览第一版，只用夹具数据，不会编造其他词的结果。</div>
+        <div id="researchBoard" hidden>
+          <div class="rs-tabs" role="tablist" aria-label="调研结果分页">
+            <button type="button" role="tab" id="tab-overview" data-panel="overview" aria-selected="true">竞品概览</button>
+            <button type="button" role="tab" id="tab-reviews" data-panel="reviews" aria-selected="false">评论分析</button>
+            <button type="button" role="tab" id="tab-gaps" data-panel="gaps" aria-selected="false">需求缺口</button>
+            <button type="button" role="tab" id="tab-draft" data-panel="draft" aria-selected="false">产品初稿</button>
+            <button type="button" role="tab" id="tab-trace" data-panel="trace" aria-selected="false">调研路径追溯</button>
+            <button type="button" role="tab" id="tab-cost" data-panel="cost" aria-selected="false">成本估算</button>
+          </div>
+          <div id="panel-overview" class="rs-panel" role="tabpanel">
+            <div id="kpis" class="rs-kpis"></div>
+            <div id="distribution" class="rs-dist"></div>
+            <div class="rs-table-wrap">
+              <table class="rs-table" aria-label="竞品概览">
+                <thead>
+                  <tr>
+                    <th>品牌 / ASIN</th>
+                    <th>主题（拆到单品）</th>
+                    <th>配件</th>
+                    <th>上架日</th>
+                    <th>评论数</th>
+                    <th>备注（组合拆解）</th>
+                  </tr>
+                </thead>
+                <tbody id="compTable"></tbody>
+              </table>
+            </div>
+          </div>
+          <div id="panel-reviews" class="rs-panel" role="tabpanel" hidden></div>
+          <div id="panel-gaps" class="rs-panel" role="tabpanel" hidden>
+            <div id="unmetList"></div>
+          </div>
+          <div id="panel-draft" class="rs-panel" role="tabpanel" hidden></div>
+          <div id="panel-trace" class="rs-panel" role="tabpanel" hidden></div>
+          <div id="panel-cost" class="rs-panel" role="tabpanel" hidden></div>
+        </div>
+      </section>
+    </div>
+    <aside id="evidencePane" class="rs-evidence" hidden>
+      <header><strong>证据</strong><button type="button" id="evidenceClose">关闭</button></header>
+      <div id="evidenceBody"></div>
+    </aside>
+  </main>
+  <script src="../assets/vendor/supabase.js"></script>
+  <script src="../assets/config.js"></script>
+  <script src="workspace-session.js?v=sso-3"></script>
+  <script src="api-config.js"></script>
+  <script src="api-fetch.js?v=timeout-1"></script>
+  <script src="research.js?v=mr-1"></script>
+</body>
+</html>
