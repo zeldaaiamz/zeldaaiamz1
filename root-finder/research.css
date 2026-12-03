@@ -25,11 +25,18 @@
 .rs-nature.is-infer{background:#fff6e9;border-color:#e8c48a;color:#7a4a12}
 .rs-nature.is-op{background:#eef2ff;border-color:#c7d2fe;color:#3730a3}
 .rs-table-wrap{overflow:auto;max-height:640px;border:1px solid #e5e9e4;border-radius:10px;background:#fff}
-.rs-table{border-collapse:collapse;width:100%;font-size:12px}
-.rs-table th,.rs-table td{padding:10px;border-bottom:1px solid #e5e9e4;text-align:left;vertical-align:top}
-.rs-table th{position:sticky;top:0;background:#edf2e9;z-index:1;white-space:nowrap}
-.rs-table td.notes{white-space:pre-wrap;min-width:260px;line-height:1.5}
+.rs-table{border-collapse:collapse;width:100%;font-size:12px;table-layout:fixed}
+.rs-table th,.rs-table td{padding:10px;border-bottom:1px solid #e5e9e4;text-align:left;vertical-align:top;white-space:normal;overflow:visible;overflow-wrap:break-word;word-break:break-word}
+.rs-table th{position:sticky;top:0;background:#edf2e9;z-index:1}
+.rs-table th:nth-child(1),.rs-table td.col-brand{width:18%}
+.rs-table th:nth-child(2),.rs-table td.col-theme{width:32%}
+.rs-table th:nth-child(3),.rs-table td.col-acc{width:16%}
+.rs-table th:nth-child(4),.rs-table td.col-date{width:14%}
+.rs-table th:nth-child(5),.rs-table td.col-reviews{width:20%}
+.rs-table tr.notes-row td{white-space:pre-wrap;line-height:1.5;background:#f8faf7;border-bottom:2px solid #dce3dc}
+.rs-table .notes-label{font-weight:700;margin-right:6px}
 .rs-table .muted{color:#718078;font-size:11px}
+.rs-table-hint{font-size:12px;color:#718078;margin:0 0 8px}
 .rs-tabs{display:flex;flex-wrap:wrap;gap:0;border-bottom:1px solid #dce3dc;margin:8px 0 14px}
 .rs-tabs button{border:1px solid transparent;border-bottom:none;background:transparent;padding:9px 13px;font:inherit;color:#52635a;cursor:pointer;margin-bottom:-1px;border-radius:8px 8px 0 0}
 .rs-tabs button[aria-selected="true"]{background:#fff;border-color:#dce3dc;color:#17221e;font-weight:700}
@@ -45,3 +52,5 @@
 .rs-fail{color:#a04c36}
 @media(max-width:800px){.rs-layout,.rs-dist{grid-template-columns:1fr}}
 .rs-hero{margin:8px 0 0}.rs-hero h1{margin:0;font-size:28px}.rs-hero .eyebrow{margin:0 0 4px;font-size:11px;letter-spacing:.08em;color:#718078}
+
+.rs-estimate{flex-basis:100%;margin:0;font-size:12px;color:#52635a}

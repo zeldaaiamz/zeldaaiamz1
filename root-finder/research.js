@@ -46,7 +46,8 @@
 
   function evButton(ev) {
     if (ev && ev.id) EV[ev.id] = ev;
-    return `<button type="button" class="rs-ev" data-ev-id="${esc(ev.id || "")}">${esc(ev.id || "证据")}</button>`;
+    const label = (ev && (ev.source || ev.id)) || "证据";
+    return `<button type="button" class="rs-ev" data-ev-id="${esc(ev.id || "")}">${esc(label)}</button>`;
   }
 
   function renderKpis(data) {
@@ -65,7 +66,7 @@
     const d = data.distribution || {};
     const block = (title, pack) => {
       if (!pack) return "";
-      const items = (pack.items || []).slice(0, 8).map((it) =>
+      const items = (pack.items || []).slice(0, 5).map((it) =>
         `<li>${esc(it.name)}：${it.count}（${((it.share || 0) * 100).toFixed(1)}%）</li>`
       ).join("");
       const leader = pack.leader || {};
@@ -85,13 +86,13 @@
       const themes = (r.items || []).map((it) => `${it.index}. ${it.theme}`).join(" · ") || "缺";
       const acc = (r.accessories || []).map((a) => a.name).join("、") || "无 / 缺";
       return `<tr>
-        <td>${esc(r.brand)}<div class="muted">${esc(r.asin)}</div><div class="muted">${esc(r.title)}</div></td>
-        <td>${esc(themes)}<div class="muted">置信度：${esc(r.theme_confidence || "缺")}</div></td>
-        <td>${esc(acc)}</td>
-        <td>${esc(r.listed_on || "缺")}</td>
-        <td>${esc(r.reviews || "缺")}${r.parent_note ? `<div class="muted">${esc(r.parent_note)}</div>` : ""}</td>
-        <td class="notes">${esc(r.notes_detailed || "")}</td>
-      </tr>`;
+        <td class="col-brand">${esc(r.brand)}<div class="muted">${esc(r.asin)}</div><div class="muted">${esc(r.title)}</div></td>
+        <td class="col-theme">${esc(themes)}<div class="muted">置信度：${esc(r.theme_confidence || "缺")}</div></td>
+        <td class="col-acc">${esc(acc)}</td>
+        <td class="col-date">${esc(r.listed_on || "缺")}</td>
+        <td class="col-reviews">${esc(r.reviews || "缺")}${r.parent_note ? `<div class="muted">${esc(r.parent_note)}</div>` : ""}</td>
+      </tr>
+      <tr class="notes-row"><td colspan="5"><span class="notes-label">备注（组合拆解）</span>${esc(r.notes_detailed || "缺")}</td></tr>`;
     }).join("");
   }
 
@@ -151,7 +152,7 @@
       <article class="rs-card">
         <h3>本轮调研成本（事实）</h3>
         <p>SIF <strong>${spend.sif}</strong> 点，Sorftime <strong>${spend.sorftime}</strong> 点。本预览只读夹具，未调用扣点接口。</p>
-        <p class="muted">${esc(hist.note || "")} 原快照 SIF 记账 ${esc(hist.sif_booked_from_raw_quota || "—")}，推断含销量列表约 ${esc(hist.sif_inferred_with_sales_list || "—")}；Sorftime ${hist.sorftime ?? "—"} 点。${natureBadge(hist.nature || "推断")}</p>
+        <p class="muted">${esc(hist.note || "")} 原快照 SIF 记账 ${esc(hist.sif_booked_from_raw_quota || "—")}，推断含销量列表 ${esc(hist.sif_inferred_with_sales_list || "—")}；Sorftime ${hist.sorftime ?? "—"} 点。${natureBadge(hist.nature || "推断")}</p>
       </article>
       <article class="rs-card">
         <h3>产品 ROI（须大于 2）</h3>
@@ -207,9 +208,21 @@
     if (first) first.click();
   }
 
+  let inFlight = false;
   async function run() {
+    if (inFlight) return;
     const keyword = ($("researchQ").value || "").trim();
+    $("evidencePane").hidden = true;
     $("researchError").hidden = true;
+    if (!keyword) {
+      $("researchBoard").hidden = true;
+      $("researchBanner").hidden = true;
+      $("researchEmpty").hidden = false;
+      $("researchError").hidden = false;
+      $("researchError").textContent = "请先输入或点选关键词。预览不会为空白词编造数据，也不会扣点。";
+      return;
+    }
+    inFlight = true;
     $("researchRun").disabled = true;
     try {
       const data = await window.RootFinderFetch.request(apiBase(), "/api/market-research/run", { keyword }, tokenFn);
@@ -223,9 +236,12 @@
       }
       showBoard(data);
     } catch (err) {
+      $("researchBoard").hidden = true;
+      $("researchBanner").hidden = true;
       $("researchError").hidden = false;
       window.RootFinderFetch.showError($("researchError"), "读取夹具失败：", err, run);
     } finally {
+      inFlight = false;
       $("researchRun").disabled = false;
     }
   }

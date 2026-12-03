@@ -28,7 +28,12 @@ check('js labels fixture and zero spend', /夹具/.test(js) && /spend/.test(js))
 check('js renders detailed notes and theme leader', /notes_detailed/.test(js) && /distribution/.test(js) && /unmet_demand/.test(js));
 check('no 待人工', !research.includes('待人工') && !js.includes('待人工'));
 check('local preview skips paid paths', /127\.0\.0\.1|localhost/.test(js) || /ROOT_FINDER_API_BASE/.test(js));
-check('css allows wrapping notes', /pre-wrap|pre-line/.test(css));
+check('css allows wrapping notes', /pre-wrap|pre-line/.test(css) && /white-space:\s*normal/.test(css));
+
+
+check('estimate mentions zero spend before run', /researchEstimate/.test(research) && /SIF 0/.test(research) && /Sorftime 0/.test(research));
+check('notes rendered as full-width row, not a sixth header column', /notes-row/.test(js) && /colspan="5"/.test(js) && !/<th>备注（组合拆解）<\/th>/.test(research));
+check('run() closes evidence and ignores empty keyword and double submit', /evidencePane/.test(js) && /请先输入或点选/.test(js) && /inFlight/.test(js));
 
 if (fails) { console.error('FAILED', fails); process.exit(1); }
 console.log('all passed');
