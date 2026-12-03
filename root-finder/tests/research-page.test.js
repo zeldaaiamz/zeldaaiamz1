@@ -34,6 +34,8 @@ check('css allows wrapping notes', /pre-wrap|pre-line/.test(css) && /white-space
 check('estimate mentions zero spend before run', /researchEstimate/.test(research) && /SIF 0/.test(research) && /Sorftime 0/.test(research));
 check('notes rendered as full-width row, not a sixth header column', /notes-row/.test(js) && /colspan="5"/.test(js) && !/<th>备注（组合拆解）<\/th>/.test(research));
 check('run() closes evidence and ignores empty keyword and double submit', /evidencePane/.test(js) && /请先输入或点选/.test(js) && /inFlight/.test(js));
+check('run sends confirm and can poll status', /confirm:\s*true/.test(js) && /market-research\/estimate/.test(js) && /market-research\/status/.test(js));
+check('js does not auto-run on load', !/loadKeywords\(\)[\s\S]*\/run/.test(js.split('async function run')[0]));
 
 if (fails) { console.error('FAILED', fails); process.exit(1); }
 console.log('all passed');

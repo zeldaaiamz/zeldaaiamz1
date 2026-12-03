@@ -1,4 +1,4 @@
-/* 市场调研预览页：只读 /api/market-research 夹具，不打 SIF / Sorftime。 */
+/* 市场调研：本机预览走夹具；生产点「开始调研」才按需拉取。密钥不进本文件。 */
 (function () {
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({
@@ -30,7 +30,7 @@
       <p>${esc(ev.quote || "")}</p>
       <p class="muted">路径：${esc(ev.path || "")}</p>
       <p class="muted">证据编号：${esc(ev.id || "")}</p>
-      <p class="muted">夹具快照中的依据，不是本次实时抓取。</p>`;
+      <p class="muted">${board && board.fixture === false ? "本轮实时拉取中的依据。" : "夹具快照中的依据，不是本次实时抓取。"}</p>`;
     pane.hidden = false;
   }
 
@@ -54,12 +54,12 @@
     const c = data.counts || {};
     const spend = data.spend || {};
     $("kpis").innerHTML = [
-      ["SIF 可见竞品数", c.sif_visible, "夹具"],
-      ["过滤后同类（主表）", c.main_table, "夹具"],
-      ["附表", c.appendix, "夹具"],
-      ["数据周", (data.market && data.market.week) || "—", "夹具"],
+      ["SIF 可见竞品数", c.sif_visible, data.fixture ? "夹具" : "实时"],
+      ["过滤后同类（主表）", c.main_table, data.fixture ? "夹具" : "实时"],
+      ["附表", c.appendix, data.fixture ? "夹具" : "实时"],
+      ["数据周", (data.market && data.market.week) || "—", data.fixture ? "夹具" : "实时"],
       ["本页点数", `SIF ${spend.sif} · Sorftime ${spend.sorftime}`, ""],
-    ].map(([l, v, tag]) => `<div class="rs-kpi"><span>${esc(l)}${tag ? "（夹具）" : ""}</span><b>${esc(v)}</b></div>`).join("");
+    ].map(([l, v, tag]) => `<div class="rs-kpi"><span>${esc(l)}${tag ? "（" + tag + "）" : ""}</span><b>${esc(v)}</b></div>`).join("");
   }
 
   function renderDist(data) {
@@ -110,7 +110,7 @@
       <p><strong>${esc(r.label || "夹具评论")}</strong>　默认分析 ${r.default_target_n || 0} 个竞品；本快照合计 ${r.captured_reviews || 0} 条。</p>
       <ol>${targets}</ol>
       ${highs}
-      <p class="muted">来源标记为 ${esc(r.source || "")}。不是本次实时采集。</p>`;
+      <p class="muted">来源标记为 ${esc(r.source || "")}。${data.fixture ? "不是本次实时采集。" : "本轮实时采集，默认每 ASIN 仅第 1 页。"}</p>`;
     bindEvidence($("panel-reviews"));
   }
 
@@ -128,7 +128,7 @@
 
   function renderDraft(data) {
     const d = data.draft || {};
-    $("panel-draft").innerHTML = `<p>产品初稿框架 ${natureBadge(d.nature)}　来源：${esc(d.source || "")}（夹具）</p>` +
+    $("panel-draft").innerHTML = `<p>产品初稿框架 ${natureBadge(d.nature)}　来源：${esc(d.source || "")}${data.fixture ? "（夹具）" : ""}</p>` +
       (d.sections || []).map((s, i) => `<article class="rs-card"><h3>${i + 1}. ${esc(s.title)}</h3><p>${esc(s.body)}</p></article>`).join("");
   }
 
@@ -151,8 +151,8 @@
     $("panel-cost").innerHTML = `
       <article class="rs-card">
         <h3>本轮调研成本（事实）</h3>
-        <p>SIF <strong>${spend.sif}</strong> 点，Sorftime <strong>${spend.sorftime}</strong> 点。本预览只读夹具，未调用扣点接口。</p>
-        <p class="muted">${esc(hist.note || "")} 原快照 SIF 记账 ${esc(hist.sif_booked_from_raw_quota || "—")}，推断含销量列表 ${esc(hist.sif_inferred_with_sales_list || "—")}；Sorftime ${hist.sorftime ?? "—"} 点。${natureBadge(hist.nature || "推断")}</p>
+        <p>SIF <strong>${spend.sif}</strong> 点，Sorftime <strong>${spend.sorftime}</strong> 点。${data.fixture ? "本预览只读夹具，未调用扣点接口。" : "以上是本轮点「开始调研」后的实际记账；未发出的调用未计入。"}</p>
+        ${data.fixture ? `<p class="muted">${esc(hist.note || "")} 原快照 SIF 记账 ${esc(hist.sif_booked_from_raw_quota || "—")}，推断含销量列表 ${esc(hist.sif_inferred_with_sales_list || "—")}；Sorftime ${hist.sorftime ?? "—"} 点。${natureBadge(hist.nature || "推断")}</p>` : ""}
       </article>
       <article class="rs-card">
         <h3>产品 ROI（须大于 2）</h3>
@@ -195,20 +195,65 @@
   async function loadKeywords() {
     const data = await window.RootFinderFetch.request(apiBase(), "/api/market-research/keywords", undefined, tokenFn);
     const box = $("researchSide");
-    box.innerHTML = (data.keywords || []).map((k) =>
-      `<button type="button" data-kw="${esc(k.keyword)}" aria-current="false">${esc(k.keyword)} <span class="muted">${esc(k.label || "夹具")}</span></button>`
-    ).join("") || "<p class='muted'>没有夹具词</p>";
+    const list = data.keywords || [];
+    box.innerHTML = list.length
+      ? list.map((k) =>
+        `<button type="button" data-kw="${esc(k.keyword)}" aria-current="false">${esc(k.keyword)} <span class="muted">${esc(k.label || "夹具")}</span></button>`
+      ).join("")
+      : `<p class="muted">${esc(data.message || "输入关键词，先看预估再点开始调研。打开本页不会扣点。")}</p>`;
     box.querySelectorAll("button[data-kw]").forEach((btn) => {
       btn.addEventListener("click", () => {
         $("researchQ").value = btn.getAttribute("data-kw");
         box.querySelectorAll("button").forEach((b) => b.setAttribute("aria-current", b === btn ? "true" : "false"));
+        refreshEstimate();
       });
     });
     const first = box.querySelector("button[data-kw]");
     if (first) first.click();
+    else refreshEstimate();
+  }
+
+  let estimateTimer = 0;
+  async function refreshEstimate() {
+    const keyword = ($("researchQ").value || "").trim();
+    const el = $("researchEstimate");
+    if (!keyword) {
+      el.textContent = "输入关键词后将显示预估扣点。打开本页、刷新或只改词都不会扣点。";
+      return;
+    }
+    try {
+      const q = "/api/market-research/estimate?keyword=" + encodeURIComponent(keyword) + "&country=US";
+      const est = await window.RootFinderFetch.request(apiBase(), q, undefined, tokenFn);
+      const sif = est.sif ?? 0;
+      const sf = est.sorftime ?? 0;
+      el.textContent = (est.note || ("预估扣点：SIF " + sif + "、Sorftime " + sf + "。点「开始调研」后才会扣点。")) +
+        (est.enough_sif === false ? " 当前记录的 SIF 余额可能不够典型路径，开始前会再检查；不够则不会扣点。" : "");
+    } catch (err) {
+      el.textContent = "暂时无法读取预估（未扣点）。仍可稍后重试。";
+    }
+  }
+  function scheduleEstimate() {
+    clearTimeout(estimateTimer);
+    estimateTimer = setTimeout(refreshEstimate, 400);
   }
 
   let inFlight = false;
+  async function pollReport(runId) {
+    const started = Date.now();
+    while (Date.now() - started < 300000) {
+      const st = await window.RootFinderFetch.request(apiBase(), "/api/market-research/status?id=" + encodeURIComponent(runId), undefined, tokenFn);
+      if (st.report) return st.report;
+      if (st.status === "failed") {
+        const err = new Error(st.message || "调研失败");
+        throw err;
+      }
+      $("researchBanner").hidden = false;
+      $("researchBanner").textContent = st.message || "正在按需拉取，请稍候。未完成前请勿重复点击。";
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+    throw new Error("等待结果超时。请到成本/路径 Tab 或稍后重试；不要立即连点以免重复拉取。");
+  }
+
   async function run() {
     if (inFlight) return;
     const keyword = ($("researchQ").value || "").trim();
@@ -219,27 +264,39 @@
       $("researchBanner").hidden = true;
       $("researchEmpty").hidden = false;
       $("researchError").hidden = false;
-      $("researchError").textContent = "请先输入或点选关键词。预览不会为空白词编造数据，也不会扣点。";
+      $("researchError").textContent = "请先输入或点选关键词。空白词不会编造数据，也不会扣点。";
       return;
     }
     inFlight = true;
     $("researchRun").disabled = true;
     try {
-      const data = await window.RootFinderFetch.request(apiBase(), "/api/market-research/run", { keyword }, tokenFn);
-      if (!data.ok) {
+      const data = await window.RootFinderFetch.request(
+        apiBase(),
+        "/api/market-research/run",
+        { keyword, country: "US", confirm: true, confirmEstimate: true },
+        tokenFn
+      );
+      let report = data;
+      if (data && data.started && data.runId && !data.competitors) {
+        $("researchEmpty").hidden = true;
+        $("researchBanner").hidden = false;
+        $("researchBanner").textContent = data.message || "已开始按需拉取，完成后显示结果。";
+        report = await pollReport(data.runId);
+      }
+      if (!report.ok) {
         $("researchBoard").hidden = true;
         $("researchEmpty").hidden = true;
         $("researchBanner").hidden = true;
         $("researchError").hidden = false;
-        $("researchError").textContent = data.message || "没有可用的夹具。未编造数据，也未扣点。";
+        $("researchError").textContent = report.message || "没有可用结果。未编造数据。若未开始拉取则未扣点。";
         return;
       }
-      showBoard(data);
+      showBoard(report);
     } catch (err) {
       $("researchBoard").hidden = true;
       $("researchBanner").hidden = true;
       $("researchError").hidden = false;
-      window.RootFinderFetch.showError($("researchError"), "读取夹具失败：", err, run);
+      window.RootFinderFetch.showError($("researchError"), "调研失败：", err, run);
     } finally {
       inFlight = false;
       $("researchRun").disabled = false;
@@ -251,10 +308,11 @@
   });
   $("researchRun").addEventListener("click", run);
   $("researchQ").addEventListener("keydown", (e) => { if (e.key === "Enter") run(); });
+  $("researchQ").addEventListener("input", scheduleEstimate);
   $("evidenceClose").addEventListener("click", () => { $("evidencePane").hidden = true; });
 
   loadKeywords().catch((err) => {
     $("researchError").hidden = false;
-    window.RootFinderFetch.showError($("researchError"), "无法读取夹具词列表：", err, loadKeywords);
+    window.RootFinderFetch.showError($("researchError"), "无法读取关键词列表：", err, loadKeywords);
   });
 })();
