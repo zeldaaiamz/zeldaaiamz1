@@ -7,7 +7,7 @@
   <title>市场调研 · Root Finder</title>
   <link rel="stylesheet" href="history.css?v=mr-1">
   <link rel="stylesheet" href="page-tabs.css?v=mr-1">
-  <link rel="stylesheet" href="research.css?v=mr-8">
+  <link rel="stylesheet" href="research.css?v=mr-9">
 </head>
 <body>
   <main class="shell">
@@ -24,33 +24,33 @@
 
     <section class="rs-search" aria-label="开始调研">
       <div class="rs-search-row">
-        <input id="researchQ" type="search" placeholder="输入关键词后按回车，自动拉取并分析" aria-label="关键词" autocomplete="off">
+        <input id="researchQ" type="search" placeholder="输入英文关键词，回车开始调研" aria-label="关键词" autocomplete="off" enterkeyhint="search">
         <span class="rs-site">美国站</span>
         <button type="button" class="rs-run" id="researchRun">开始调研</button>
       </div>
       <div id="researchBudget" class="rs-budget" hidden>
         <div class="rs-budget-head"><span id="researchBudgetLabel"></span><span id="researchBudgetChip" class="rs-chip"></span></div>
-        <div class="rs-meter" aria-hidden="true"><i id="researchBudgetFill"></i></div>
       </div>
       <p id="researchEstimate" class="rs-estimate">输入关键词后显示预估花费。打开本页不扣点。</p>
     </section>
 
     <div class="rs-layout">
       <aside class="rs-side">
-        <h2>调研过的词</h2>
         <div id="researchSide"></div>
-        <p class="rs-hint">点这里的词只打开已存的报告，不扣点。新词按回车即开始：每次预算 5 元内自动跑完，超预算会先请你批准。</p>
+        <p class="rs-hint">点词只打开已存的报告，不扣点。新词在上面输入按回车：每次预算 5 元内自动跑完，超预算先请你批准。调研在服务器上跑，可以随时离开本页。</p>
       </aside>
       <section class="rs-main">
         <div id="researchBanner" class="rs-banner" hidden></div>
         <p id="researchError" class="rs-error" hidden></p>
         <div id="researchApprove" class="rs-approve" hidden></div>
+        <section id="researchJob" class="rs-job" hidden aria-live="polite"></section>
         <div id="researchEmpty" class="rs-empty" hidden>
           <strong>输入关键词按回车就开始。</strong>
-          <span>自动拉 SIF 市场数据和 Sorftime 评论，DeepSeek 拆主题/配件、编码评论、归纳需求缺口和初稿。约 1–4 分钟。</span>
+          <span>自动拉 SIF 市场数据和 Sorftime 评论，DeepSeek 拆主题/配件、编码评论、归纳需求缺口和初稿。约 1–4 分钟，期间可以离开本页。</span>
         </div>
         <div id="researchBoard" hidden>
           <div id="researchSummary" class="rs-summary"></div>
+          <section id="researchBrief" class="rs-brief" aria-label="选品速览"></section>
           <div class="rs-tabs" role="tablist" aria-label="调研结果分页">
             <button type="button" role="tab" id="tab-overview" data-panel="overview" aria-selected="true">竞品概览<span class="rs-count" data-count="overview"></span></button>
             <button type="button" role="tab" id="tab-reviews" data-panel="reviews" aria-selected="false">评论分析<span class="rs-count" data-count="reviews"></span></button>
@@ -64,7 +64,12 @@
             <div id="kpis" class="rs-kpis"></div>
             <div id="distribution" class="rs-dist"></div>
             <div class="rs-table-tools">
-              <p class="rs-table-hint">每条竞品下方是「备注」组合拆解：默认显示第一行，点「展开」看全文。窄屏按卡片排列，不用左右拖。</p>
+              <input id="tableQ" class="rs-table-q" type="search" placeholder="筛选：品牌、ASIN、主题、配件、备注" aria-label="筛选竞品">
+              <label class="rs-sort">排序 <select id="tableSort" aria-label="竞品排序">
+                <option value="default">默认（SIF 顺序）</option><option value="orders">近一月购买 高→低</option><option value="reviews">评论数 多→少</option>
+                <option value="price_asc">价格 低→高</option><option value="price_desc">价格 高→低</option><option value="newest">上架日 新→旧</option>
+              </select></label>
+              <span id="tableCount" class="muted rs-table-count"></span>
               <button type="button" class="rs-mini" id="notesToggleAll" aria-pressed="false">展开全部备注</button>
             </div>
             <div class="rs-table-wrap">
@@ -74,6 +79,8 @@
                     <th>品牌 / ASIN</th>
                     <th>主题（拆到单品）</th>
                     <th>配件</th>
+                    <th>价格</th>
+                    <th title="亚马逊列表页「过去一个月购买」标签">近一月购买</th>
                     <th>上架日</th>
                     <th>评论数</th>
                   </tr>
@@ -81,6 +88,7 @@
                 <tbody id="compTable"></tbody>
               </table>
             </div>
+            <p class="rs-table-hint">每条竞品下方是「备注」组合拆解，默认一行，点「展开」看全文。ASIN 可点开亚马逊页面。窄屏按卡片排列。</p>
           </div>
           <div id="panel-reviews" class="rs-panel" role="tabpanel" hidden></div>
           <div id="panel-gaps" class="rs-panel" role="tabpanel" hidden>
@@ -96,12 +104,13 @@
       <header><strong>证据</strong><button type="button" id="evidenceClose">关闭</button></header>
       <div id="evidenceBody"></div>
     </aside>
+    <div id="researchToasts" class="rs-toasts" aria-live="polite"></div>
   </main>
   <script src="../assets/vendor/supabase.js"></script>
   <script src="../assets/config.js"></script>
   <script src="workspace-session.js?v=sso-3"></script>
   <script src="api-config.js"></script>
   <script src="api-fetch.js?v=timeout-1"></script>
-  <script src="research.js?v=mr-8"></script>
+  <script src="research.js?v=mr-9"></script>
 </body>
 </html>
