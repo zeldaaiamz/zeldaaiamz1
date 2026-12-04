@@ -2,6 +2,8 @@
 const $=s=>document.querySelector(s), esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const base=String(window.ROOT_FINDER_API_BASE||'').replace(/\/+$/,''),cloud=!['127.0.0.1','localhost'].includes(location.hostname);
 let token='',items=[],topic=new URLSearchParams(location.search).get('topic')||'',drafts=new Map(),selectedIds=new Set(),bulkBusy=false;
+// 2026-12-04 思路参考库：view=lanes|ideas；ideasOk=后端支持（旧后端 404 时不显示相关按钮）；saver=备注自动保存
+const IL=window.IdeaLibrary;let view=new URLSearchParams(location.search).get('view')==='ideas'?'ideas':'lanes',ideas=[],ideasOk=false,ideasErr='',ideaIds=new Set(),ideaBusy=false,ideaFocus='';
 const dollars=x=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(x);
 function thumbnail(p,abnormal=false){let url='';try{const u=new URL(p.imageUrl||'');if(u.protocol==='https:'&&(u.hostname==='m.media-amazon.com'||u.hostname.endsWith('.ssl-images-amazon.com')))url=u.href;}catch(_){}return `<a class="thumb-item ${abnormal?'price-anomaly':''}" href="https://www.amazon.com/dp/${encodeURIComponent(p.asin)}" target="_blank" rel="noopener" title="${esc(p.title||p.asin)}"><span class="product-thumb"><span>暂无图片</span>${url?`<img data-src="${esc(url)}" alt="${esc(p.title||p.asin)}" width="56" height="56" decoding="async" loading="lazy">`:''}</span><span>${typeof p.price==='number'?dollars(p.price):'价格缺失'}</span>${abnormal?'<b>高价异常</b>':''}</a>`;}
 function representativeImages(x){const abnormal=new Set(x.filters.filter(f=>f.type==='high_price_anomaly').flatMap(f=>(f.evidence||[]).map(p=>p.asin)));return [...x.products.filter(p=>abnormal.has(p.asin)),...x.products.filter(p=>!abnormal.has(p.asin))].slice(0,3).map(p=>'<div>'+thumbnail(p,abnormal.has(p.asin))+(abnormal.has(p.asin)?window.FavoriteUI.button(p.asin,{laneId:x.id}):'')+'</div>').join('');}
@@ -31,8 +33,12 @@ function filteredItems(){
  const rows=sortByPaper(items.filter(x=>(!topic||x.topic===topic)&&(!q||(x.keyword+' '+(x.translation||'')+' '+(drafts.get(x.id)??x.note)).toLowerCase().includes(q))&&laneMethodMatch(x,method)&&paperMatch(x,paper)),paper);
  return $('#scoreSort')&&$('#scoreSort').value==='score'&&window.LaneScore?window.LaneScore.sortRows(rows,x=>x.score):rows;   // 2026-11-25 score-v0：默认纸类优先（Hongyan 卡片）；下拉选「按评分（高→低）」才按分数排，同分保持纸类优先/时间顺序
 }
-function updateSelection(){const rows=filteredItems(),n=rows.filter(x=>selectedIds.has(x.id)).length;$('#selectionCount').textContent=`已选 ${n} / ${rows.length} 条`;$('#selectAll').checked=rows.length>0&&n===rows.length;$('#selectAll').indeterminate=n>0&&n<rows.length;$('#selectAll').disabled=bulkBusy||!rows.length;$('#bulkDelete').disabled=bulkBusy||!n;$('#bulkDelete').textContent=bulkBusy?'正在删除…':`删除所选（${n}）`;}
+function updateSelection(){const rows=filteredItems(),n=rows.filter(x=>selectedIds.has(x.id)).length;$('#selectionCount').textContent=`已选 ${n} / ${rows.length} 条`;$('#selectAll').checked=rows.length>0&&n===rows.length;$('#selectAll').indeterminate=n>0&&n<rows.length;$('#selectAll').disabled=bulkBusy||!rows.length;$('#bulkDelete').disabled=bulkBusy||!n;$('#bulkDelete').textContent=bulkBusy?'正在删除…':`删除所选（${n}）`;const bi=$('#bulkIdea');if(bi){bi.hidden=!ideasOk;bi.disabled=bulkBusy||ideaBusy||!n;bi.textContent=ideaBusy?'正在加入…':`加入思路参考库（${n}）`;}}
+function laneNoteHtml(x){return `<div class="note-row"><label class="note-label" for="note-${x.id}">备注</label><input id="note-${x.id}" data-note="${x.id}" maxlength="2000" value="${esc(drafts.get(x.id)??x.note)}" placeholder="添加简短备注"><button data-save="${x.id}" class="primary">保存</button></div><span class="saved" id="state-${x.id}">${drafts.has(x.id)?'有未保存的备注':'已保存 · '+new Date(x.updatedAt).toLocaleString('zh-CN')}</span>`;}
+function laneBodyHtml(x,noteHtml){const prices=x.products.map(p=>p.price).filter(p=>typeof p==='number'); return `<div class="lane-body"><div class="lane-thumbnails">${representativeImages(x)}</div><div class="lane-summary"><div class="tags">${window.LaneScore?window.LaneScore.badge(x.score):''}${paperTagHtml(x)}<span class="tag">${esc(x.topic)} · ${esc(x.market)}</span>${x.filters.filter(f=>f.type!=='traffic_floor').map(laneTagHtml).join('')}${ruleCheckHtml(x)}</div><div class="meta">${x.filters.some(f=>f.type==='traffic_floor')?'基础条件：'+[...new Set(x.filters.filter(f=>f.type==='traffic_floor').map(f=>'周搜索量 ≥ '+f.parameters.floor.toLocaleString()))].join(' / ')+'<br>':''}商品价格 ${prices.length?dollars(Math.min(...prices))+' – '+dollars(Math.max(...prices)):'未记录'} · 周搜索量 ${Number.isFinite(x.weeklySearchVolume)?x.weeklySearchVolume.toLocaleString():'未记录'}</div>${x.filters.filter(f=>f.type==='high_price_anomaly').map(f=>`<p class="meta">${(f.evidence||[]).map(p=>esc(p.asin)+' · '+dollars(p.price)+' · 其余9个均价 '+dollars(p.otherAverage)+' · 高出 '+p.upliftPercent.toFixed(2)+'%'+(p.unitPrice!=null?' · 单价 '+dollars(p.unitPrice)+' · 单价高出 '+p.unitUpliftPercent.toFixed(2)+'%':'')).join('<br>')}</p>`).join('')}${noteHtml}</div></div><details><summary>查看前 ${x.products.length} 个商品及筛选来源</summary><ol class="products">${x.products.map(p=>`<li>${x.filters.some(f=>f.type==='high_price_anomaly'&&(f.evidence||[]).some(a=>a.asin===p.asin))?window.FavoriteUI.button(p.asin,{laneId:x.id}):''}${thumbnail(p,x.filters.some(f=>f.type==='high_price_anomaly'&&(f.evidence||[]).some(a=>a.asin===p.asin)))}<a href="https://www.amazon.com/dp/${encodeURIComponent(p.asin)}" target="_blank" rel="noopener">${esc(p.asin)}</a> · ${typeof p.price==='number'?dollars(p.price):'价格缺失'}<br>${esc(p.title)}</li>`).join('')}</ol><p class="meta">${x.filters.map(f=>esc(f.label)+' · 查询时间 '+esc(f.checkedAt?new Date(f.checkedAt).toLocaleString('zh-CN'):'未记录')).join('<br>')}</p></details>`;}
+function laneCardHtml(x){return `<article class="lane ${x.filters.some(f=>f.type==='low_competition')?'low-competition-lane':''} ${paperRank(x)===0?'paper-hpa-lane':''}" data-id="${esc(x.id)}"><div class="lane-head"><div class="lane-select"><input type="checkbox" data-select="${esc(x.id)}" aria-label="选择 ${esc(x.keyword)}" ${selectedIds.has(x.id)?'checked':''} ${bulkBusy?'disabled':''}><div><h3>${esc(x.keyword)}</h3><div class="keyword-translation">${esc(x.translation||'暂无中文翻译')}</div></div></div><a class="primary" style="text-decoration:none;display:inline-flex;align-items:center;padding:0 10px;height:32px;border-radius:8px" href="../product-upgrade/?kw=${encodeURIComponent(x.keyword)}&market=${encodeURIComponent(x.market||'US')}&lane=${encodeURIComponent(x.id)}${(['127.0.0.1','localhost'].includes(location.hostname)?'&live=1':'')}">产品升级</a>${ideaAddButton(x)}<button class="danger" data-delete="${esc(x.id)}">删除</button></div>${laneBodyHtml(x,laneNoteHtml(x))}</article>`;}
 function render(){
+ renderTabs();if(view==='ideas'){renderIdeas();return;}
  const topics=new Map();for(const item of items)topics.set(item.topic,(topics.get(item.topic)||0)+1);
  $('#topics').innerHTML=[['',items.length],...Array.from(topics).sort((a,b)=>a[0].localeCompare(b[0]))].map(([t,n])=>`<button data-topic="${esc(t)}" aria-pressed="${topic===t}"><span>${esc(t||'全部主题')}</span><span>${n}</span></button>`).join('');
  $('#title').textContent=topic||'全部赛道';
@@ -40,15 +46,15 @@ function render(){
  const visible=new Set(rows.map(x=>x.id));selectedIds=new Set([...selectedIds].filter(id=>visible.has(id)));
  updateSelection();
  $('#count').textContent=countText(rows)+(()=>{const n=rows.filter(x=>x.score&&x.score.excluded).length;return n?` · 评分低于门槛 ${n} 条`:'';})();
- $('#lanes').innerHTML=rows.map(x=>{const prices=x.products.map(p=>p.price).filter(p=>typeof p==='number');return `<article class="lane ${x.filters.some(f=>f.type==='low_competition')?'low-competition-lane':''} ${paperRank(x)===0?'paper-hpa-lane':''}" data-id="${esc(x.id)}"><div class="lane-head"><div class="lane-select"><input type="checkbox" data-select="${esc(x.id)}" aria-label="选择 ${esc(x.keyword)}" ${selectedIds.has(x.id)?'checked':''} ${bulkBusy?'disabled':''}><div><h3>${esc(x.keyword)}</h3><div class="keyword-translation">${esc(x.translation||'暂无中文翻译')}</div></div></div><a class="primary" style="text-decoration:none;display:inline-flex;align-items:center;padding:0 10px;height:32px;border-radius:8px" href="../product-upgrade/?kw=${encodeURIComponent(x.keyword)}&market=${encodeURIComponent(x.market||'US')}&lane=${encodeURIComponent(x.id)}${(['127.0.0.1','localhost'].includes(location.hostname)?'&live=1':'')}">产品升级</a><button class="danger" data-delete="${esc(x.id)}">删除</button></div><div class="lane-body"><div class="lane-thumbnails">${representativeImages(x)}</div><div class="lane-summary"><div class="tags">${window.LaneScore?window.LaneScore.badge(x.score):''}${paperTagHtml(x)}<span class="tag">${esc(x.topic)} · ${esc(x.market)}</span>${x.filters.filter(f=>f.type!=='traffic_floor').map(laneTagHtml).join('')}${ruleCheckHtml(x)}</div><div class="meta">${x.filters.some(f=>f.type==='traffic_floor')?'基础条件：'+[...new Set(x.filters.filter(f=>f.type==='traffic_floor').map(f=>'周搜索量 ≥ '+f.parameters.floor.toLocaleString()))].join(' / ')+'<br>':''}商品价格 ${prices.length?dollars(Math.min(...prices))+' – '+dollars(Math.max(...prices)):'未记录'} · 周搜索量 ${Number.isFinite(x.weeklySearchVolume)?x.weeklySearchVolume.toLocaleString():'未记录'}</div>${x.filters.filter(f=>f.type==='high_price_anomaly').map(f=>`<p class="meta">${(f.evidence||[]).map(p=>esc(p.asin)+' · '+dollars(p.price)+' · 其余9个均价 '+dollars(p.otherAverage)+' · 高出 '+p.upliftPercent.toFixed(2)+'%'+(p.unitPrice!=null?' · 单价 '+dollars(p.unitPrice)+' · 单价高出 '+p.unitUpliftPercent.toFixed(2)+'%':'')).join('<br>')}</p>`).join('')}<div class="note-row"><label class="note-label" for="note-${x.id}">备注</label><input id="note-${x.id}" data-note="${x.id}" maxlength="2000" value="${esc(drafts.get(x.id)??x.note)}" placeholder="添加简短备注"><button data-save="${x.id}" class="primary">保存</button></div><span class="saved" id="state-${x.id}">${drafts.has(x.id)?'有未保存的备注':'已保存 · '+new Date(x.updatedAt).toLocaleString('zh-CN')}</span></div></div><details><summary>查看前 ${x.products.length} 个商品及筛选来源</summary><ol class="products">${x.products.map(p=>`<li>${x.filters.some(f=>f.type==='high_price_anomaly'&&(f.evidence||[]).some(a=>a.asin===p.asin))?window.FavoriteUI.button(p.asin,{laneId:x.id}):''}${thumbnail(p,x.filters.some(f=>f.type==='high_price_anomaly'&&(f.evidence||[]).some(a=>a.asin===p.asin)))}<a href="https://www.amazon.com/dp/${encodeURIComponent(p.asin)}" target="_blank" rel="noopener">${esc(p.asin)}</a> · ${typeof p.price==='number'?dollars(p.price):'价格缺失'}<br>${esc(p.title)}</li>`).join('')}</ol><p class="meta">${x.filters.map(f=>esc(f.label)+' · 查询时间 '+esc(f.checkedAt?new Date(f.checkedAt).toLocaleString('zh-CN'):'未记录')).join('<br>')}</p></details></article>`;}).join('')||(items.length?'<div class="empty">当前筛选下没有赛道。<br>可以把上面的筛选改回「纸类优先」或「全部筛选方法」。</div>':'<div class="empty">当前没有赛道。<br>在词根选品中整理结果后，点击“保存到赛道库”。</div>');
+ $('#lanes').innerHTML=rows.map(laneCardHtml).join('')||(items.length?'<div class="empty">当前筛选下没有赛道。<br>可以把上面的筛选改回「纸类优先」或「全部筛选方法」。</div>':'<div class="empty">当前没有赛道。<br>在词根选品中整理结果后，点击“保存到赛道库”。</div>');
  observeImages();
 }
-async function refresh(){await window.FavoriteUI.refresh(api);items=(await api('/api/lanes')).items;const selected=$('#method').value,methods=new Map();items.forEach(x=>x.filters.filter(f=>['price_floor','high_price_anomaly','low_competition','young_market','dark_horse','improvable','manual_confirm'].includes(f.type)).forEach(f=>methods.set(f.type,f.label)));if(items.some(x=>x.ruleCheck?.status==='fail'))methods.set('rule_failed','新规则未通过');$('#method').innerHTML='<option value="">全部筛选方法</option>'+Array.from(methods).map(([key,label])=>`<option value="${esc(key)}">${esc(label)}</option>`).join('');if(methods.has(selected))$('#method').value=selected;render();}
-$('#topics').onclick=e=>{const b=e.target.closest('[data-topic]');if(!b)return;selectedIds.clear();topic=b.dataset.topic;history.replaceState(null,'',topic?'?topic='+encodeURIComponent(topic):location.pathname);render();};
+async function refresh(){await window.FavoriteUI.refresh(api);const [lanesOut]=await Promise.all([api('/api/lanes'),loadIdeas()]);items=lanesOut.items;const selected=$('#method').value,methods=new Map();items.forEach(x=>x.filters.filter(f=>['price_floor','high_price_anomaly','low_competition','young_market','dark_horse','improvable','manual_confirm'].includes(f.type)).forEach(f=>methods.set(f.type,f.label)));if(items.some(x=>x.ruleCheck?.status==='fail'))methods.set('rule_failed','新规则未通过');$('#method').innerHTML='<option value="">全部筛选方法</option>'+Array.from(methods).map(([key,label])=>`<option value="${esc(key)}">${esc(label)}</option>`).join('');if(methods.has(selected))$('#method').value=selected;render();}
+$('#topics').onclick=e=>{const b=e.target.closest('[data-topic]');if(!b)return;selectedIds.clear();topic=b.dataset.topic;syncUrl();render();};
 $('#search').oninput=()=>{selectedIds.clear();render();};$('#method').onchange=()=>{selectedIds.clear();render();};$('#scoreSort').onchange=()=>{selectedIds.clear();render();};$('#paper').onchange=()=>{selectedIds.clear();render();};$('#refresh').onclick=()=>refresh().then(()=>{$('#error').textContent='';}).catch(e=>window.RootFinderFetch.showError($('#error'),'读取失败：',e,refresh));
 $('#lanes').oninput=e=>{if(e.target.dataset.note){drafts.set(e.target.dataset.note,e.target.value);$('#state-'+e.target.dataset.note).textContent='有未保存的备注';}};
-$('#lanes').onclick=async e=>{const b=e.target.closest('[data-delete],[data-save]');if(!b)return;b.disabled=true;$('#error').textContent='';try{if(b.dataset.delete){const out=await api('/api/lanes/delete',{id:b.dataset.delete});drafts.delete(b.dataset.delete);await refresh();announce('已从赛道库删除。查询历史中的原始结果仍保留。',out.undoId);}else{const id=b.dataset.save,note=$('#note-'+id).value;await api('/api/lanes/note',{id,note});const item=items.find(x=>x.id===id);item.note=note;item.updatedAt=new Date().toISOString();if($('#note-'+id).value===note)drafts.delete(id);$('#state-'+id).textContent=drafts.has(id)?'有未保存的备注':'备注已保存';}}catch(e){$('#error').textContent=e.message;}finally{b.disabled=false;}};
-window.addEventListener('beforeunload',e=>{if(drafts.size){e.preventDefault();e.returnValue='';}});
+$('#lanes').onclick=async e=>{const b=e.target.closest('[data-delete],[data-save]');if(!b)return;b.disabled=true;$('#error').textContent='';try{if(b.dataset.delete){const kept=ideaIds.has(b.dataset.delete),out=await api('/api/lanes/delete',{id:b.dataset.delete});drafts.delete(b.dataset.delete);await refresh();announce('已从赛道库删除。查询历史中的原始结果仍保留。'+(kept?'它在思路参考库里的条目会保留，并标注「已从赛道库移除」。':''),out.undoId);}else{const id=b.dataset.save,note=$('#note-'+id).value;await api('/api/lanes/note',{id,note});const item=items.find(x=>x.id===id);item.note=note;item.updatedAt=new Date().toISOString();if($('#note-'+id).value===note)drafts.delete(id);$('#state-'+id).textContent=drafts.has(id)?'有未保存的备注':'备注已保存';}}catch(e){$('#error').textContent=e.message;}finally{b.disabled=false;}};
+window.addEventListener('beforeunload',e=>{if(drafts.size||saver.unsaved().length){e.preventDefault();e.returnValue='';}});
 $('#error').textContent='正在读取…';refresh().then(()=>{$('#error').textContent='';}).catch(e=>window.RootFinderFetch.showError($('#error'),'读取失败：',e,refresh));
 
 $('#selectAll').onchange=e=>{selectedIds=new Set(e.target.checked?filteredItems().map(x=>x.id):[]);render();};
@@ -57,5 +63,88 @@ $('#bulkDelete').onclick=async()=>{
  if(bulkBusy)return;
  const ids=filteredItems().filter(x=>selectedIds.has(x.id)).map(x=>x.id);if(!ids.length)return;
  bulkBusy=true;updateSelection();$('#error').textContent='';
- try{const out=await api('/api/lanes/bulk-delete',{ids});ids.forEach(id=>{selectedIds.delete(id);drafts.delete(id);});await refresh();announce(`已删除 ${out.deleted} 条赛道。`,out.undoId);}catch(e){$('#error').textContent=e.message;}finally{bulkBusy=false;render();}
+ try{const keptN=ids.filter(id=>ideaIds.has(id)).length,out=await api('/api/lanes/bulk-delete',{ids});ids.forEach(id=>{selectedIds.delete(id);drafts.delete(id);});await refresh();announce(`已删除 ${out.deleted} 条赛道。`+(keptN?`其中 ${keptN} 条在思路参考库里，条目会保留并标注「已从赛道库移除」。`:''),out.undoId);}catch(e){$('#error').textContent=e.message;}finally{bulkBusy=false;render();}
 };
+
+// ===== 思路参考库（2026-12-04，Hongyan）：从赛道库里手动二次加入、写备注。服务端表 idea_refs；见 idea-library.js =====
+async function loadIdeas(){
+ try{const out=await api('/api/idea-refs');ideas=out.items||[];ideasOk=true;ideasErr='';}
+ catch(e){if(e.status===404||e.status===405){ideasOk=false;ideas=[];ideasErr='unsupported';}else{ideasOk=true;ideasErr=e.message||'读取失败';}}   // 只有 404/405 才说明服务器还没更新；断网/超时只是这次没读到   // 其它错误（断网/超时）：保留上次的条目，只在思路参考库里提示
+ ideaIds=new Set(ideas.map(x=>x.laneId));
+}
+function syncUrl(){const q=new URLSearchParams();if(view==='ideas')q.set('view','ideas');if(topic)q.set('topic',topic);history.replaceState(null,'',q.toString()?'?'+q:location.pathname);}
+function ideaAddButton(x){if(!ideasOk)return '';return ideaIds.has(x.id)?`<button type="button" class="idea-btn idea-in" data-idea-goto="${esc(x.id)}" title="已在思路参考库，点击去查看">✓ 已在思路参考库</button>`:`<button type="button" class="idea-btn" data-idea-add="${esc(x.id)}">加入思路参考库</button>`;}
+function renderTabs(){
+ $('#viewLanes').setAttribute('aria-selected',String(view==='lanes'));$('#viewIdeas').setAttribute('aria-selected',String(view==='ideas'));
+ $('#viewLanesCount').textContent=items.length;$('#viewIdeasCount').textContent=ideasOk?ideas.length:'';
+ $('#viewIdeas').title=ideasOk?'':'服务器还没更新到支持思路参考库';$('#viewIdeas').setAttribute('aria-disabled',String(!ideasOk));
+ for(const id of ['#laneFilters','#laneBulk','#lanes'])$(id).hidden=view==='ideas';$('#ideaView').hidden=view!=='ideas';
+ $('#search').placeholder=view==='ideas'?'搜索关键词、翻译或思路备注':'搜索赛道或备注';
+}
+function ideaNoteOf(e){const t=saver.latest(e.laneId);return t===null?e.note:t;}
+function ideaRows(){const byId=new Map(items.map(x=>[x.id,x]));return {byId,rows:IL.view(ideas,byId,{q:$('#search').value,topic,only:$('#ideaOnly').value,sort:$('#ideaSort').value,noteOf:ideaNoteOf})};}
+function ideaStateHtml(id,state,info,e){
+ if(state==='dirty')return '<span class="st-dirty">有改动，停下来就自动保存…</span>';
+ if(state==='saving')return '<span class="st-saving">保存中…</span>';
+ if(state==='failed')return `<span class="st-failed">保存失败：${esc(info.error||'未知错误')}（${info.retryInMs?Math.round(info.retryInMs/1000)+' 秒后自动重试':'已停止自动重试'}）</span> <button type="button" class="idea-btn" data-idea-retry="${esc(id)}">立即重试</button>`;
+ if(state==='saved'&&info.at)return `<span class="st-saved">✓ 已保存 · ${info.at.toLocaleTimeString('zh-CN')}</span>`;
+ return e&&String(e.note||'').trim()?`<span class="st-saved">✓ 已保存 · 备注更新于 ${esc(new Date(e.noteUpdatedAt).toLocaleString('zh-CN'))}</span>`:'<span class="st-idle">还没写备注（写了会自动保存）</span>';
+}
+function ideaNoteHtml(e,lane){
+ const id=e.laneId,text=ideaNoteOf(e);
+ return `<div class="note-row idea-note-row"><label class="note-label" for="idea-note-${esc(id)}">思路备注</label><textarea id="idea-note-${esc(id)}" data-idea-note="${esc(id)}" maxlength="${IL.NOTE_MAX}" rows="2" placeholder="写下这条赛道可以参考的思路…（自动保存）">${esc(text)}</textarea></div><div class="idea-state" id="idea-state-${esc(id)}" role="status" aria-live="polite">${ideaStateHtml(id,saver.state(id),{},e)}</div>${lane&&lane.note?`<p class="meta idea-lane-note">赛道库里的备注：${esc(lane.note)}</p>`:''}`;
+}
+function ideaCardHtml(e,lane){
+ const id=e.laneId,L={filters:[],products:[],...(lane||{})},when=new Date(e.addedAt).toLocaleString('zh-CN');
+ const head=`<article class="lane idea-lane${e.removed?' idea-removed':''}${L.filters.some(f=>f.type==='low_competition')?' low-competition-lane':''}" data-idea-id="${esc(id)}"><div class="lane-head"><div class="lane-select"><div><h3>${esc(L.keyword||e.keyword)}</h3><div class="keyword-translation">${esc(L.translation||'暂无中文翻译')}</div></div></div>${!e.removed&&lane?`<a class="primary idea-upgrade" href="../product-upgrade/?kw=${encodeURIComponent(L.keyword)}&market=${encodeURIComponent(L.market||'US')}&lane=${encodeURIComponent(id)}${(['127.0.0.1','localhost'].includes(location.hostname)?'&live=1':'')}">产品升级</a>`:''}<button type="button" class="idea-btn danger-soft" data-idea-remove="${esc(id)}" title="只把它移出思路参考库，赛道库里的赛道不受影响">移出思路参考库</button></div><p class="idea-meta">加入于 ${esc(when)}${e.removed?' · <span class="tag tag-warn">已从赛道库移除</span> 下面的赛道数据是最后一次保存时的快照，思路备注不受影响。若在赛道库里撤销删除，这里会自动恢复。':''}</p>`;
+ const body=lane?laneBodyHtml(L,ideaNoteHtml(e,lane)):`<div class="lane-body"><div class="lane-summary"><p class="meta">赛道数据暂时读不到，刷新页面再试。</p>${ideaNoteHtml(e,null)}</div></div>`;
+ return head+body+'</article>';
+}
+function autosizeNotes(){document.querySelectorAll('#ideas textarea[data-idea-note]').forEach(t=>{t.style.height='auto';t.style.height=Math.max(54,t.scrollHeight+2)+'px';});}
+function renderIdeas(){
+ const {byId,rows}=ideaRows(),topics=new Map();
+ for(const e of ideas){const t=IL.topicOf(e,IL.laneFor(e,byId));topics.set(t,(topics.get(t)||0)+1);}
+ $('#topics').innerHTML=[['',ideas.length],...Array.from(topics).sort((a,b)=>a[0].localeCompare(b[0]))].map(([t,n])=>`<button data-topic="${esc(t)}" aria-pressed="${topic===t}"><span>${esc(t||'全部主题')}</span><span>${n}</span></button>`).join('');
+ $('#title').textContent='思路参考库'+(topic?' · '+topic:'');
+ $('#count').textContent=IL.summary(rows)+(rows.length!==ideas.length?`（共 ${ideas.length} 条）`:'');
+ let html;
+ if(!ideasOk)html='<div class="empty">思路参考库需要服务器先更新后才能使用。<br>赛道库本身不受影响。</div>';
+ else if(ideasErr&&!ideas.length)html=`<p class="idea-warn" role="alert">思路参考库读取失败：${esc(ideasErr)}。点上方「刷新」重试。</p>`;
+ else html=(ideasErr?`<p class="idea-warn" role="alert">思路参考库读取失败：${esc(ideasErr)}（下面是上次读到的内容，点上方「刷新」重试）</p>`:'')+(rows.map(e=>ideaCardHtml(e,IL.laneFor(e,byId))).join('')||(ideas.length?'<div class="empty">当前筛选下没有条目。<br>可以清空搜索，或把「全部条目」选回来。</div>':'<div class="empty">思路参考库还是空的。<br>切到「全部赛道」，在想参考的赛道上点「加入思路参考库」；也可以勾选多条后批量加入。</div>'));
+ $('#ideas').innerHTML=html;autosizeNotes();observeImages();
+ if(ideaFocus){const el=document.querySelector(`[data-idea-id="${CSS.escape(ideaFocus)}"]`);ideaFocus='';if(el){el.scrollIntoView({block:'center'});el.classList.add('idea-flash');}}
+}
+// 备注自动保存：每条独立；失败显示原因并自动重试；移除/刷新/关页前都会先保存
+const saver=IL.createSaver({
+ delay:800,
+ save:async(id,text)=>{const out=await api('/api/idea-refs/note',{id,note:text});const e=ideas.find(x=>x.laneId===id);if(e){e.note=text;e.noteUpdatedAt=out.noteUpdatedAt;}return out;},
+ onState:(id,state,info)=>{const el=document.getElementById('idea-state-'+id);if(el)el.innerHTML=ideaStateHtml(id,state,info,ideas.find(x=>x.laneId===id));}
+});
+function noticeWith(text,actions=[]){const box=$('#notice');box.replaceChildren(document.createTextNode(text+' '));for(const [label,fn] of actions){const b=document.createElement('button');b.textContent=label;b.onclick=async()=>{b.disabled=true;try{await fn();}catch(e){$('#error').textContent=e.message;b.disabled=false;}};box.append(b);}}
+function setView(v,focusId=''){if(v==='ideas'&&!ideasOk)return;if(v!==view)selectedIds.clear();view=v;ideaFocus=focusId;syncUrl();render();}
+async function addIdeas(ids){
+ if(ideaBusy||!ids.length)return;ideaBusy=true;updateSelection();$('#error').textContent='';
+ try{const out={added:0,existing:0,missing:[]};for(const part of IL.chunk(ids)){const o=await api('/api/idea-refs/add',{ids:part});out.added+=o.added;out.existing+=o.existing;out.missing.push(...(o.missing||[]));}await loadIdeas();ideaBusy=false;render();
+  const msg=out.added?`已加入思路参考库 ${out.added} 条`+(out.existing?`（另有 ${out.existing} 条本来就在）`:''):'这些赛道本来就在思路参考库里';
+  noticeWith(msg+(out.missing&&out.missing.length?`；${out.missing.length} 条在赛道库里已找不到，没有加入`:'')+'。',[['去思路参考库看看',()=>setView('ideas',ids[0])]]);
+ }catch(e){$('#error').textContent=e.message;}finally{ideaBusy=false;updateSelection();}
+}
+$('#lanes').addEventListener('click',e=>{const a=e.target.closest('[data-idea-add]'),g=e.target.closest('[data-idea-goto]');if(a){a.disabled=true;a.textContent='加入中…';addIdeas([a.dataset.ideaAdd]).then(()=>{if(document.body.contains(a)&&!ideaIds.has(a.dataset.ideaAdd)){a.disabled=false;a.textContent='加入思路参考库';}});}else if(g)setView('ideas',g.dataset.ideaGoto);});
+$('#bulkIdea').onclick=()=>addIdeas(filteredItems().filter(x=>selectedIds.has(x.id)).map(x=>x.id));
+$('#viewLanes').onclick=()=>setView('lanes');$('#viewIdeas').onclick=()=>setView('ideas');
+$('#ideaSort').onchange=render;$('#ideaOnly').onchange=render;
+$('#ideas').addEventListener('input',e=>{const t=e.target.closest('[data-idea-note]');if(!t)return;saver.input(t.dataset.ideaNote,t.value);t.style.height='auto';t.style.height=Math.max(54,t.scrollHeight+2)+'px';});
+$('#ideas').addEventListener('focusout',e=>{const t=e.target.closest&&e.target.closest('[data-idea-note]');if(t)saver.flush(t.dataset.ideaNote);});
+$('#ideas').addEventListener('click',async e=>{
+ const r=e.target.closest('[data-idea-retry]');if(r){saver.retry(r.dataset.ideaRetry);return;}
+ const b=e.target.closest('[data-idea-remove]');if(!b)return;const id=b.dataset.ideaRemove,en=ideas.find(x=>x.laneId===id);if(!en)return;
+ if(!confirm(`把「${en.keyword}」移出思路参考库？\n赛道库里的赛道不会被删除。这条的备注会一起移出，之后随时可以点「撤销」找回。`))return;
+ b.disabled=true;$('#error').textContent='';
+ try{
+  if(await saver.flush(id)==='failed')throw new Error('这条的备注还没保存成功，先点「立即重试」保存好再移出，避免备注丢失');
+  const out=await api('/api/idea-refs/remove',{id});saver.forget(id);await loadIdeas();render();
+  noticeWith('已移出思路参考库，赛道库里的这条赛道没有动。',[['撤销',async()=>{await api('/api/idea-refs/undo',{undoId:out.undoId});await loadIdeas();render();noticeWith('已恢复到思路参考库。');}]]);
+ }catch(err){$('#error').textContent=err.message;b.disabled=false;}
+});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)saver.flushAll();});
+window.addEventListener('pagehide',()=>{saver.flushAll();});

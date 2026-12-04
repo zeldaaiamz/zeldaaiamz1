@@ -25,7 +25,7 @@ const t=S.tip(sc(12,true));
 check('tooltip lists every reason with sign, exclude reason, ROI is coarse-only, trend not available', /\+20 黑马 3 个/.test(t)&&/-6 5 个标题是带电品/.test(t)&&/低于门槛 25/.test(t)&&/ROI/.test(t)&&/只显示，不加分、不排除/.test(t)&&/趋势/.test(t)&&/暂无/.test(t),t);
 check('badge escapes text', !/<script>/.test(S.badge({score:5,excluded:false,reasons:[{points:5,text:'<script>'}]})));
 // 赛道库
-check('library.html loads lane-score.js before library.js and has score sort select', /lane-score\.js\?v=score-v0-2[^]*library\.js\?v=(?:score-v0-2|product-upgrade-\d+)/.test(lh)&&/<select id="scoreSort"/.test(lh)&&/按评分（高→低）/.test(lh));
+check('library.html loads lane-score.js before library.js and has score sort select', /lane-score\.js\?v=score-v0-2[^]*library\.js\?v=(?:score-v0-2|product-upgrade-\d+|ideas-\d+)/.test(lh)&&/<select id="scoreSort"/.test(lh)&&/按评分（高→低）/.test(lh));
 check('library default sort = 纸类优先 (first option, value ""); 按评分 is an option', /<select id="scoreSort"[^>]*><option value="" selected>评分不参与排序（默认）/.test(lh)&&/<option value="score">按评分（高→低）<\/option>/.test(lh)&&!/<option value="score" selected/.test(lh));
 check('library card renders score badge', /LaneScore\.badge\(x\.score\)/.test(lib));
 check('library filteredItems sorts by score when chosen', /scoreSort/.test(lib)&&/LaneScore\.sortRows\(/.test(lib));
