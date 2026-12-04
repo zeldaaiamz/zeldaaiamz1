@@ -44,5 +44,23 @@ check('hero no longer says fixture-only on live page', !/夹具预览 · 不扣�
 check('table never shows bare 缺 for theme/accessory', !/\|\| "缺";/.test(js) && !/\|\| "无 \/ 缺"/.test(js));
 check('js does not auto-run on load', !/loadKeywords\(\)[\s\S]*\/run/.test(js.split('async function run')[0]));
 
+// UI 优化（mr-8）：结论前置、证据折叠、Tab 吸顶带数量、备注折叠、预算条、窄屏不横拖
+check('cache bust mr-8', /research\.css\?v=mr-8/.test(research) && /research\.js\?v=mr-8/.test(research));
+check('page styles its own shell font and topbar', /PingFang SC/.test(css) && /\.topbar\{/.test(css) && /\.mark\{/.test(css));
+check('tabs are sticky', /\.rs-tabs\{[^}]*position:sticky/.test(css));
+check('each tab has a count slot filled by js', ['overview','reviews','gaps','draft','trace','cost'].every(n => research.includes(`data-count="${n}"`)) && /function setCount/.test(js));
+check('every tab leads with a conclusion card', /id="overviewLead"/.test(research) && (js.match(/lead\("结论"/g) || []).length >= 4 && /结论：还没有被满足/.test(js));
+check('evidence folded by default, source buttons stay visible', /evidenceFold/.test(js) && /rs-ev-row/.test(js) && /<details class="rs-fold">/.test(js) && !/<details[^>]*\bopen\b/.test(js));
+check('review quotes folded under 原文', /<summary>原文/.test(js));
+check('notes rows collapse to one line with per-row and all toggles', /notes-row is-collapsed/.test(js) && /is-collapsed \.rs-notes-body\{white-space:nowrap;overflow:hidden;text-overflow:ellipsis\}/.test(css) && /id="notesToggleAll"/.test(research) && /aria-expanded/.test(js));
+check('budget meter: estimate vs 5 元 with ok/over chip', /id="researchBudget"/.test(research) && /id="researchBudgetFill"/.test(research) && /function renderBudget/.test(js) && /预算内/.test(js) && /超预算/.test(js));
+check('running state shows spinner, elapsed seconds and progress bar', /is-running/.test(js) && /rs-spin/.test(js) && /已用/.test(js) && /is-indeterminate/.test(css));
+check('estimate ignores stale responses', /estimateSeq/.test(js));
+check('narrow screen: tabs grid, table becomes cards with labels', /@media\(max-width:700px\)[\s\S]*grid-template-columns:repeat\(3/.test(css) && /\.rs-table thead\{display:none\}/.test(css) && /data-label=/.test(js) && /content:attr\(data-label\)/.test(css));
+check('table no longer an inner scroll box (sticky header follows page)', !/\.rs-table-wrap\{[^}]*max-height/.test(css) && /top:var\(--rs-tabs-h\)/.test(css));
+check('nature tags use dot style and a legend', /\.rs-nature::before/.test(css) && /function legend/.test(js));
+check('selectTab no longer nests showApproval', !/function selectTab[^{]*\{\s*function showApproval/.test(js));
+check('history.css global th sticky is neutralised on cost tables', /\.rs-roi th,\.rs-roi td\{[^}]*position:static/.test(css));
+
 if (fails) { console.error('FAILED', fails); process.exit(1); }
 console.log('all passed');

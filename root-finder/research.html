@@ -7,7 +7,7 @@
   <title>市场调研 · Root Finder</title>
   <link rel="stylesheet" href="history.css?v=mr-1">
   <link rel="stylesheet" href="page-tabs.css?v=mr-1">
-  <link rel="stylesheet" href="research.css?v=mr-7">
+  <link rel="stylesheet" href="research.css?v=mr-8">
 </head>
 <body>
   <main class="shell">
@@ -21,37 +21,52 @@
       <p class="eyebrow">AMAZON US · 提交关键词即自动拉取 + 自动分析 · 每次预算 5 元内不用审批</p>
       <h1>市场调研</h1>
     </section>
-    <div class="rs-search">
-      <input id="researchQ" type="search" placeholder="输入关键词后按回车，自动拉取并分析" aria-label="关键词">
-      <span class="rs-site">美国站</span>
-      <button type="button" class="rs-run" id="researchRun">开始调研</button>
+
+    <section class="rs-search" aria-label="开始调研">
+      <div class="rs-search-row">
+        <input id="researchQ" type="search" placeholder="输入关键词后按回车，自动拉取并分析" aria-label="关键词" autocomplete="off">
+        <span class="rs-site">美国站</span>
+        <button type="button" class="rs-run" id="researchRun">开始调研</button>
+      </div>
+      <div id="researchBudget" class="rs-budget" hidden>
+        <div class="rs-budget-head"><span id="researchBudgetLabel"></span><span id="researchBudgetChip" class="rs-chip"></span></div>
+        <div class="rs-meter" aria-hidden="true"><i id="researchBudgetFill"></i></div>
+      </div>
       <p id="researchEstimate" class="rs-estimate">输入关键词后显示预估花费。打开本页不扣点。</p>
-    </div>
+    </section>
 
     <div class="rs-layout">
       <aside class="rs-side">
         <h2>调研过的词</h2>
         <div id="researchSide"></div>
-        <p class="rs-hint">点左侧的词只打开已存的报告，不扣点。新词按回车即开始：每次预算 5 元内自动跑完，超预算会先请你批准。</p>
+        <p class="rs-hint">点这里的词只打开已存的报告，不扣点。新词按回车即开始：每次预算 5 元内自动跑完，超预算会先请你批准。</p>
       </aside>
       <section class="rs-main">
         <div id="researchBanner" class="rs-banner" hidden></div>
         <p id="researchError" class="rs-error" hidden></p>
         <div id="researchApprove" class="rs-approve" hidden></div>
-        <div id="researchEmpty" class="rs-empty">输入关键词按回车：自动拉 SIF 市场数据和 Sorftime 评论，DeepSeek 拆主题/配件、编码评论、归纳需求缺口和初稿。约 1–4 分钟。</div>
+        <div id="researchEmpty" class="rs-empty" hidden>
+          <strong>输入关键词按回车就开始。</strong>
+          <span>自动拉 SIF 市场数据和 Sorftime 评论，DeepSeek 拆主题/配件、编码评论、归纳需求缺口和初稿。约 1–4 分钟。</span>
+        </div>
         <div id="researchBoard" hidden>
+          <div id="researchSummary" class="rs-summary"></div>
           <div class="rs-tabs" role="tablist" aria-label="调研结果分页">
-            <button type="button" role="tab" id="tab-overview" data-panel="overview" aria-selected="true">竞品概览</button>
-            <button type="button" role="tab" id="tab-reviews" data-panel="reviews" aria-selected="false">评论分析</button>
-            <button type="button" role="tab" id="tab-gaps" data-panel="gaps" aria-selected="false">需求缺口</button>
-            <button type="button" role="tab" id="tab-draft" data-panel="draft" aria-selected="false">产品初稿</button>
-            <button type="button" role="tab" id="tab-trace" data-panel="trace" aria-selected="false">调研路径追溯</button>
-            <button type="button" role="tab" id="tab-cost" data-panel="cost" aria-selected="false">成本估算</button>
+            <button type="button" role="tab" id="tab-overview" data-panel="overview" aria-selected="true">竞品概览<span class="rs-count" data-count="overview"></span></button>
+            <button type="button" role="tab" id="tab-reviews" data-panel="reviews" aria-selected="false">评论分析<span class="rs-count" data-count="reviews"></span></button>
+            <button type="button" role="tab" id="tab-gaps" data-panel="gaps" aria-selected="false">需求缺口<span class="rs-count" data-count="gaps"></span></button>
+            <button type="button" role="tab" id="tab-draft" data-panel="draft" aria-selected="false">产品初稿<span class="rs-count" data-count="draft"></span></button>
+            <button type="button" role="tab" id="tab-trace" data-panel="trace" aria-selected="false">调研路径追溯<span class="rs-count" data-count="trace"></span></button>
+            <button type="button" role="tab" id="tab-cost" data-panel="cost" aria-selected="false">成本估算<span class="rs-count" data-count="cost"></span></button>
           </div>
           <div id="panel-overview" class="rs-panel" role="tabpanel">
+            <div id="overviewLead" class="rs-lead"></div>
             <div id="kpis" class="rs-kpis"></div>
             <div id="distribution" class="rs-dist"></div>
-            <p class="rs-table-hint">每条竞品下方是完整「备注」拆解，常见宽度下无需左右猛拖。配件、上架日、评论数在同一表头行。</p>
+            <div class="rs-table-tools">
+              <p class="rs-table-hint">每条竞品下方是「备注」组合拆解：默认显示第一行，点「展开」看全文。窄屏按卡片排列，不用左右拖。</p>
+              <button type="button" class="rs-mini" id="notesToggleAll" aria-pressed="false">展开全部备注</button>
+            </div>
             <div class="rs-table-wrap">
               <table class="rs-table" aria-label="竞品概览">
                 <thead>
@@ -77,7 +92,7 @@
         </div>
       </section>
     </div>
-    <aside id="evidencePane" class="rs-evidence" hidden>
+    <aside id="evidencePane" class="rs-evidence" hidden role="dialog" aria-label="证据">
       <header><strong>证据</strong><button type="button" id="evidenceClose">关闭</button></header>
       <div id="evidenceBody"></div>
     </aside>
@@ -87,6 +102,6 @@
   <script src="workspace-session.js?v=sso-3"></script>
   <script src="api-config.js"></script>
   <script src="api-fetch.js?v=timeout-1"></script>
-  <script src="research.js?v=mr-7"></script>
+  <script src="research.js?v=mr-8"></script>
 </body>
 </html>
