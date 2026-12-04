@@ -31,10 +31,17 @@ check('local preview skips paid paths', /127\.0\.0\.1|localhost/.test(js) || /RO
 check('css allows wrapping notes', /pre-wrap|pre-line/.test(css) && /white-space:\s*normal/.test(css));
 
 
-check('estimate mentions zero spend before run', /researchEstimate/.test(research) && /SIF 0/.test(research) && /Sorftime 0/.test(research));
+check('estimate hook says opening the page does not spend', /researchEstimate/.test(research) && /打开本页不扣点/.test(research));
 check('notes rendered as full-width row, not a sixth header column', /notes-row/.test(js) && /colspan="5"/.test(js) && !/<th>备注（组合拆解）<\/th>/.test(research));
 check('run() closes evidence and ignores empty keyword and double submit', /evidencePane/.test(js) && /请先输入或点选/.test(js) && /inFlight/.test(js));
-check('run sends confirm and can poll status', /confirm:\s*true/.test(js) && /market-research\/estimate/.test(js) && /market-research\/status/.test(js));
+check('run auto-starts without confirm and can poll status', !/confirm:\s*true/.test(js) && /market-research\/estimate/.test(js) && /market-research\/status/.test(js));
+check('over-budget shows approval prompt and sends approveOverBudget', /needs_approval/.test(js) && /approveOverBudget:\s*true/.test(js) && /id="researchApprove"/.test(research));
+check('reviews tab renders coded analysis with verbatim quotes', /REVIEW_TYPES/.test(js) && /blockquote/.test(js) && /analyzed_reviews/.test(js));
+check('cost tab shows RMB and assumptions', /rmb_total/.test(js) && /assumptions/.test(js) && /元/.test(js));
+check('appendix and excluded rows rendered', /附表/.test(js) && /因缺数据排除/.test(js));
+check('saved report opens without spending', /market-research\/report/.test(js) && /不扣点/.test(js));
+check('hero no longer says fixture-only on live page', !/夹具预览 · 不扣点/.test(research) && /5 元/.test(research));
+check('table never shows bare 缺 for theme/accessory', !/\|\| "缺";/.test(js) && !/\|\| "无 \/ 缺"/.test(js));
 check('js does not auto-run on load', !/loadKeywords\(\)[\s\S]*\/run/.test(js.split('async function run')[0]));
 
 if (fails) { console.error('FAILED', fails); process.exit(1); }

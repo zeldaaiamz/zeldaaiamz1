@@ -7,7 +7,7 @@
   <title>市场调研 · Root Finder</title>
   <link rel="stylesheet" href="history.css?v=mr-1">
   <link rel="stylesheet" href="page-tabs.css?v=mr-1">
-  <link rel="stylesheet" href="research.css?v=mr-6">
+  <link rel="stylesheet" href="research.css?v=mr-7">
 </head>
 <body>
   <main class="shell">
@@ -18,26 +18,27 @@
     </header>
 
     <section class="rs-hero">
-      <p class="eyebrow">AMAZON US · 夹具预览 · 不扣点</p>
+      <p class="eyebrow">AMAZON US · 提交关键词即自动拉取 + 自动分析 · 每次预算 5 元内不用审批</p>
       <h1>市场调研</h1>
     </section>
     <div class="rs-search">
-      <input id="researchQ" type="search" placeholder="输入关键词，或从左侧选择夹具词" aria-label="关键词">
+      <input id="researchQ" type="search" placeholder="输入关键词后按回车，自动拉取并分析" aria-label="关键词">
       <span class="rs-site">美国站</span>
       <button type="button" class="rs-run" id="researchRun">开始调研</button>
-      <p id="researchEstimate" class="rs-estimate">预览为夹具数据，点「开始调研」预估扣点：SIF 0、Sorftime 0。</p>
+      <p id="researchEstimate" class="rs-estimate">输入关键词后显示预估花费。打开本页不扣点。</p>
     </div>
 
     <div class="rs-layout">
       <aside class="rs-side">
-        <h2>选赛道 / 关键词</h2>
+        <h2>调研过的词</h2>
         <div id="researchSide"></div>
-        <p class="rs-hint">预览只提供夹具词。点「开始调研」只读本地快照，不调用西柚或 Sorftime，不扣点。</p>
+        <p class="rs-hint">点左侧的词只打开已存的报告，不扣点。新词按回车即开始：每次预算 5 元内自动跑完，超预算会先请你批准。</p>
       </aside>
       <section class="rs-main">
         <div id="researchBanner" class="rs-banner" hidden></div>
         <p id="researchError" class="rs-error" hidden></p>
-        <div id="researchEmpty" class="rs-empty">先选择左侧夹具词，再点「开始调研」。本页是可预览第一版，只用夹具数据，不会编造其他词的结果。</div>
+        <div id="researchApprove" class="rs-approve" hidden></div>
+        <div id="researchEmpty" class="rs-empty">输入关键词按回车：自动拉 SIF 市场数据和 Sorftime 评论，DeepSeek 拆主题/配件、编码评论、归纳需求缺口和初稿。约 1–4 分钟。</div>
         <div id="researchBoard" hidden>
           <div class="rs-tabs" role="tablist" aria-label="调研结果分页">
             <button type="button" role="tab" id="tab-overview" data-panel="overview" aria-selected="true">竞品概览</button>
@@ -86,6 +87,6 @@
   <script src="workspace-session.js?v=sso-3"></script>
   <script src="api-config.js"></script>
   <script src="api-fetch.js?v=timeout-1"></script>
-  <script src="research.js?v=mr-6"></script>
+  <script src="research.js?v=mr-7"></script>
 </body>
 </html>
