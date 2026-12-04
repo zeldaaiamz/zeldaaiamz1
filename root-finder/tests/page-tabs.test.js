@@ -39,8 +39,8 @@ check('trend current tab is 赛道流量趋势', /<a[^>]*aria-current="page"[^>]
 
 check('trend page title uses 赛道流量趋势', /<title>[^<]*赛道流量趋势/.test(trend));
 check('trend hero heading uses 赛道流量趋势', /<h1>[^<]*赛道流量趋势/.test(trend));
-check('index still has search + results + app.js', /id="results"/.test(index) && /id="methodTabs"/.test(index) && /app\.js\?v=(?:dedupe-1|del50-res-1|near-dup-1|signal-seen-1|loadperf-1)/.test(index));
-check('library still has score sort + library.js', /id="scoreSort"/.test(library) && /library\.js\?v=(?:score-v0-2|product-upgrade-\d+|ideas-\d+)/.test(library) && /id="topics"/.test(library));
+check('index still has search + results + app.js', /id="results"/.test(index) && /id="methodTabs"/.test(index) && /app\.js\?v=(?:dedupe-1|del50-res-1|near-dup-1|signal-seen-1|loadperf-1|manual-1)/.test(index));
+check('library still has score sort + library.js', /id="scoreSort"/.test(library) && /library\.js\?v=(?:score-v0-2|product-upgrade-\d+|ideas-\d+|manual-\d+)/.test(library) && /id="topics"/.test(library));
 check('index keeps 潜力单品', /favorites\.html/.test(index) && /潜力单品/.test(index));
 check('trend.js reads /api/lane-volume-history via ROOT_FINDER_API_BASE', /ROOT_FINDER_API_BASE/.test(trendJs) && /\/api\/lane-volume-history/.test(trendJs));
 check('trend page is a per-lane sparkline table', /trendBody|周搜索趋势/.test(trend) && /迷你|同比|52 周/.test(trend + trendJs) && !/checkbox/.test(trend + trendJs));

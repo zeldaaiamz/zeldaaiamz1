@@ -45,3 +45,18 @@
 .idea-flash{animation:ideaflash 1.6s ease-out}@keyframes ideaflash{0%{box-shadow:0 0 0 3px #7cc49b}100%{box-shadow:0 0 0 0 transparent}}
 /* 手机宽度：主题栏改成横向滚动（原先整页被主题列表撑到 3000px+ 宽） */
 @media(max-width:760px){.layout{grid-template-columns:minmax(0,1fr)}.layout>aside{min-width:0}#topics{display:flex;gap:6px;overflow-x:auto;padding-bottom:6px}#topics button{flex:0 0 auto}.idea-note-row{flex-direction:column;align-items:stretch}.lane-head{flex-wrap:wrap}}
+
+.toolbar-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.manual-panel{margin:0 0 14px;padding:14px 16px;border:1px solid #b9cfc2;border-radius:10px;background:#f7fbf8}
+.manual-panel h3{margin:0 0 6px;font-size:16px}.manual-intro{margin:0 0 10px;color:var(--muted);font-size:13px}.manual-intro strong{color:var(--green)}
+.manual-panel label{display:block;margin:8px 0 3px;font-size:13px;font-weight:600}
+.manual-panel textarea,.manual-panel input{width:100%;font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:#fff}
+.manual-panel textarea{min-height:110px;resize:vertical}.manual-row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.manual-preview,.manual-result{margin-top:8px;font-size:13px;min-height:0}.manual-preview ul,.manual-result ul{margin:4px 0 0 18px;padding:0}.manual-preview p,.manual-result p{margin:0}.manual-err{color:#a3271d}
+.manual-result{padding:8px 10px;border-radius:8px;background:#eef6f1}.manual-result:empty{display:none;padding:0}
+.manual-actions{display:flex;gap:8px;margin-top:10px}.manual-actions .primary:disabled{opacity:.5;cursor:not-allowed}
+.manual-fillbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 10px;padding:8px 12px;border-radius:8px;background:#fff6e5;color:#7a4b00;font-size:13px}.manual-fillbar[hidden]{display:none}
+.tag.tag-manual-add{background:#e8f0ff;color:#2a4a8a;border:1px solid #b8ccf0}
+.manual-missing{margin:6px 0;padding:8px 10px;border-radius:8px;background:#fff6e5;color:#7a4b00;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}.manual-missing a{text-decoration:none;display:inline-flex;align-items:center}.manual-missing .meta{flex-basis:100%;margin:0;color:#8a6a2a}
+.lane.lane-flash{outline:3px solid #2f7d57;outline-offset:2px;transition:outline-color 1s}
+@media(max-width:760px){.manual-row{grid-template-columns:1fr}.lane-thumbnails{flex-wrap:wrap;max-width:100%}}

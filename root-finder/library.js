@@ -17,9 +17,10 @@ async function login(){token=await window.RootFinderSession.getAccessToken();}
 function announce(text,undoId){const box=$('#notice');box.replaceChildren(document.createTextNode(text));if(undoId){const button=document.createElement('button');button.textContent='撤销删除';button.onclick=async()=>{button.disabled=true;try{await api('/api/curation/undo',{undoId});await refresh();announce('已恢复赛道');}catch(e){$('#error').textContent=e.message;button.disabled=false;}};box.append(button);}}
 // 规则 v2b（2026-11-17）：赛道库标签。黑马 / 有改进空间存在 filters 里；ruleCheck = 按新规则重新判定的结果（旧记录没有就不显示）。
 function laneTagHtml(f){const p=f.parameters||{};return `<span class="tag${f.type==='dark_horse'?' tag-horse':f.type==='manual_confirm'?' tag-manual':''}"${f.type==='dark_horse'?` title="${esc((f.evidence||[]).map(h=>h.asin+' · 上架 '+h.listingDay+' · 评价 '+h.ratingCount+' · 月购买量 '+h.monthlyPurchases).join('\n'))}"`:''}>${esc(f.label)}${f.type==='price_floor'?' · 前 '+p.topN+' 商品均 > '+dollars(p.floor):f.type==='high_price_anomaly'?' · 高出其余9个均价 ≥ '+p.percent+'%'+(p.qualityVersion?' · 购买量 ≥50 · 已校正数量':' · 历史规则，未校正数量及购买量'):f.type==='low_competition'?' · 返回 '+p.productCount+' 个商品':f.type==='young_market'?' · '+(p.reasons||[]).join('、'):f.type==='traffic_floor'?' · 周搜索量 ≥ '+p.floor.toLocaleString():f.type==='dark_horse'?' · '+esc((f.evidence||[]).map(h=>h.asin).join('、')):f.type==='improvable'?' · 平均评分 '+Number(p.avgStar).toFixed(2):f.type==='manual_confirm'?' · 原待人工：'+esc((p.reasons||[]).join('；')):''}</span>`;}
+const ML=window.ManualLanes;
 const RULE_CHECK_TEXT={fail:'新规则未通过',pending:'新规则待核实',review:'新规则待人工',manual:'人工确认通过'};   // v3.1：review = 待人工；manual = 待人工赛道人工确认入库（重判不标未通过）
 function ruleCheckHtml(x){const c=x.ruleCheck;if(!c||!RULE_CHECK_TEXT[c.status])return '';const when='规则 '+(c.version||'')+' 重新判定 · '+(c.checkedAt?new Date(c.checkedAt).toLocaleString('zh-CN'):'');if(c.status==='manual')return `<span class="tag tag-manual" title="${esc(when+'\n当前规则：'+((c.reasons||[]).join('；')||'—'))}">${RULE_CHECK_TEXT.manual}</span>`;return `<span class="tag tag-warn" title="${esc(when)}">${RULE_CHECK_TEXT[c.status]} · ${esc((c.reasons||[]).join('；'))}</span>`;}   // manual：原待人工原因已在「人工确认」标签里，这里只标状态，当前规则原因放悬停
-function laneMethodMatch(x,method){if(!method)return true;if(method==='rule_failed')return x.ruleCheck?.status==='fail';return (x.filters||[]).some(f=>f.type===method);}
+function laneMethodMatch(x,method){if(!method)return true;if(method==='manual_add')return !!x.manualAdd;if(method==='rule_failed')return x.ruleCheck?.status==='fail';return (x.filters||[]).some(f=>f.type===method);}
 // 2026-11-19 纸类优先（只排序和打标签，不改筛选规则）：后端 /api/lanes 每条带 paper{level:'paper'|'maybe'|'none'}（词库只在后台）；旧后端没有这个字段就当作不标。
 function isHpa(x){return (x.filters||[]).some(f=>f.type==='high_price_anomaly');}
 function paperLevel(x){const l=x&&x.paper&&x.paper.level;return l==='paper'||l==='maybe'?l:'none';}
@@ -35,7 +36,9 @@ function filteredItems(){
 }
 function updateSelection(){const rows=filteredItems(),n=rows.filter(x=>selectedIds.has(x.id)).length;$('#selectionCount').textContent=`已选 ${n} / ${rows.length} 条`;$('#selectAll').checked=rows.length>0&&n===rows.length;$('#selectAll').indeterminate=n>0&&n<rows.length;$('#selectAll').disabled=bulkBusy||!rows.length;$('#bulkDelete').disabled=bulkBusy||!n;$('#bulkDelete').textContent=bulkBusy?'正在删除…':`删除所选（${n}）`;const bi=$('#bulkIdea');if(bi){bi.hidden=!ideasOk;bi.disabled=bulkBusy||ideaBusy||!n;bi.textContent=ideaBusy?'正在加入…':`加入思路参考库（${n}）`;}}
 function laneNoteHtml(x){return `<div class="note-row"><label class="note-label" for="note-${x.id}">备注</label><input id="note-${x.id}" data-note="${x.id}" maxlength="2000" value="${esc(drafts.get(x.id)??x.note)}" placeholder="添加简短备注"><button data-save="${x.id}" class="primary">保存</button></div><span class="saved" id="state-${x.id}">${drafts.has(x.id)?'有未保存的备注':'已保存 · '+new Date(x.updatedAt).toLocaleString('zh-CN')}</span>`;}
-function laneBodyHtml(x,noteHtml){const prices=x.products.map(p=>p.price).filter(p=>typeof p==='number'); return `<div class="lane-body"><div class="lane-thumbnails">${representativeImages(x)}</div><div class="lane-summary"><div class="tags">${window.LaneScore?window.LaneScore.badge(x.score):''}${paperTagHtml(x)}<span class="tag">${esc(x.topic)} · ${esc(x.market)}</span>${x.filters.filter(f=>f.type!=='traffic_floor').map(laneTagHtml).join('')}${ruleCheckHtml(x)}</div><div class="meta">${x.filters.some(f=>f.type==='traffic_floor')?'基础条件：'+[...new Set(x.filters.filter(f=>f.type==='traffic_floor').map(f=>'周搜索量 ≥ '+f.parameters.floor.toLocaleString()))].join(' / ')+'<br>':''}商品价格 ${prices.length?dollars(Math.min(...prices))+' – '+dollars(Math.max(...prices)):'未记录'} · 周搜索量 ${Number.isFinite(x.weeklySearchVolume)?x.weeklySearchVolume.toLocaleString():'未记录'}</div>${x.filters.filter(f=>f.type==='high_price_anomaly').map(f=>`<p class="meta">${(f.evidence||[]).map(p=>esc(p.asin)+' · '+dollars(p.price)+' · 其余9个均价 '+dollars(p.otherAverage)+' · 高出 '+p.upliftPercent.toFixed(2)+'%'+(p.unitPrice!=null?' · 单价 '+dollars(p.unitPrice)+' · 单价高出 '+p.unitUpliftPercent.toFixed(2)+'%':'')).join('<br>')}</p>`).join('')}${noteHtml}</div></div><details><summary>查看前 ${x.products.length} 个商品及筛选来源</summary><ol class="products">${x.products.map(p=>`<li>${x.filters.some(f=>f.type==='high_price_anomaly'&&(f.evidence||[]).some(a=>a.asin===p.asin))?window.FavoriteUI.button(p.asin,{laneId:x.id}):''}${thumbnail(p,x.filters.some(f=>f.type==='high_price_anomaly'&&(f.evidence||[]).some(a=>a.asin===p.asin)))}<a href="https://www.amazon.com/dp/${encodeURIComponent(p.asin)}" target="_blank" rel="noopener">${esc(p.asin)}</a> · ${typeof p.price==='number'?dollars(p.price):'价格缺失'}<br>${esc(p.title)}</li>`).join('')}</ol><p class="meta">${x.filters.map(f=>esc(f.label)+' · 查询时间 '+esc(f.checkedAt?new Date(f.checkedAt).toLocaleString('zh-CN'):'未记录')).join('<br>')}</p></details>`;}
+function manualTagHtml(x){if(!x.manualAdd)return '';const got=(x.manualAdd.cachedFields||[]).length;return `<span class="tag tag-manual-add" title="${esc('手动输入添加的赛道'+(x.manualAdd.addedAt?'（'+new Date(x.manualAdd.addedAt).toLocaleString('zh-CN')+'）':'')+(got?'；已用本地已有的查询结果补进数据':'；添加时本地没有现成数据'))}">手动添加</span>`;}
+function manualMissingHtml(x){const m=ML.missingOf(x);if(!m.length)return '';return `<div class="manual-missing" role="note"><strong>缺少：${esc(m.join('、'))}</strong>${x.products&&x.products.length?'':'（所以暂不评分）'} <a class="idea-btn" href="${esc(ML.queryHref(x.keyword))}">去选赛道页查询这个词</a><span class="meta">只会把词填进查询框，点「加入查询队列」前不查询；预计点数会先显示，不会自动扣点。查完回来这里会自动补全。</span></div>`;}
+function laneBodyHtml(x,noteHtml){const prices=x.products.map(p=>p.price).filter(p=>typeof p==='number'); return `<div class="lane-body"><div class="lane-thumbnails">${representativeImages(x)}</div><div class="lane-summary"><div class="tags">${window.LaneScore?window.LaneScore.badge(x.score):''}${paperTagHtml(x)}<span class="tag">${esc(x.topic)} · ${esc(x.market)}</span>${manualTagHtml(x)}${x.filters.filter(f=>f.type!=='traffic_floor').map(laneTagHtml).join('')}${ruleCheckHtml(x)}</div><div class="meta">${x.filters.some(f=>f.type==='traffic_floor')?'基础条件：'+[...new Set(x.filters.filter(f=>f.type==='traffic_floor').map(f=>'周搜索量 ≥ '+f.parameters.floor.toLocaleString()))].join(' / ')+'<br>':''}商品价格 ${prices.length?dollars(Math.min(...prices))+' – '+dollars(Math.max(...prices)):'未记录'} · 周搜索量 ${Number.isFinite(x.weeklySearchVolume)?x.weeklySearchVolume.toLocaleString():'未记录'}</div>${x.filters.filter(f=>f.type==='high_price_anomaly').map(f=>`<p class="meta">${(f.evidence||[]).map(p=>esc(p.asin)+' · '+dollars(p.price)+' · 其余9个均价 '+dollars(p.otherAverage)+' · 高出 '+p.upliftPercent.toFixed(2)+'%'+(p.unitPrice!=null?' · 单价 '+dollars(p.unitPrice)+' · 单价高出 '+p.unitUpliftPercent.toFixed(2)+'%':'')).join('<br>')}</p>`).join('')}${manualMissingHtml(x)}${noteHtml}</div></div><details><summary>${x.manualAdd&&!x.products.length?'商品数据：本地还没有':`查看前 ${x.products.length} 个商品及筛选来源`}</summary><ol class="products">${x.products.map(p=>`<li>${x.filters.some(f=>f.type==='high_price_anomaly'&&(f.evidence||[]).some(a=>a.asin===p.asin))?window.FavoriteUI.button(p.asin,{laneId:x.id}):''}${thumbnail(p,x.filters.some(f=>f.type==='high_price_anomaly'&&(f.evidence||[]).some(a=>a.asin===p.asin)))}<a href="https://www.amazon.com/dp/${encodeURIComponent(p.asin)}" target="_blank" rel="noopener">${esc(p.asin)}</a> · ${typeof p.price==='number'?dollars(p.price):'价格缺失'}<br>${esc(p.title)}</li>`).join('')}</ol><p class="meta">${x.manualAdd?'手动添加 · '+esc(x.manualAdd.addedAt?new Date(x.manualAdd.addedAt).toLocaleString('zh-CN'):'时间未记录')+(x.filters.length?'<br>':''):''}${x.filters.map(f=>esc(f.label)+' · 查询时间 '+esc(f.checkedAt?new Date(f.checkedAt).toLocaleString('zh-CN'):'未记录')).join('<br>')}</p></details>`;}
 function laneCardHtml(x){return `<article class="lane ${x.filters.some(f=>f.type==='low_competition')?'low-competition-lane':''} ${paperRank(x)===0?'paper-hpa-lane':''}" data-id="${esc(x.id)}"><div class="lane-head"><div class="lane-select"><input type="checkbox" data-select="${esc(x.id)}" aria-label="选择 ${esc(x.keyword)}" ${selectedIds.has(x.id)?'checked':''} ${bulkBusy?'disabled':''}><div><h3>${esc(x.keyword)}</h3><div class="keyword-translation">${esc(x.translation||'暂无中文翻译')}</div></div></div><a class="primary" style="text-decoration:none;display:inline-flex;align-items:center;padding:0 10px;height:32px;border-radius:8px" href="../product-upgrade/?kw=${encodeURIComponent(x.keyword)}&market=${encodeURIComponent(x.market||'US')}&lane=${encodeURIComponent(x.id)}${(['127.0.0.1','localhost'].includes(location.hostname)?'&live=1':'')}">产品升级</a>${ideaAddButton(x)}<button class="danger" data-delete="${esc(x.id)}">删除</button></div>${laneBodyHtml(x,laneNoteHtml(x))}</article>`;}
 function render(){
  renderTabs();if(view==='ideas'){renderIdeas();return;}
@@ -46,16 +49,64 @@ function render(){
  const visible=new Set(rows.map(x=>x.id));selectedIds=new Set([...selectedIds].filter(id=>visible.has(id)));
  updateSelection();
  $('#count').textContent=countText(rows)+(()=>{const n=rows.filter(x=>x.score&&x.score.excluded).length;return n?` · 评分低于门槛 ${n} 条`:'';})();
- $('#lanes').innerHTML=rows.map(laneCardHtml).join('')||(items.length?'<div class="empty">当前筛选下没有赛道。<br>可以把上面的筛选改回「纸类优先」或「全部筛选方法」。</div>':'<div class="empty">当前没有赛道。<br>在词根选品中整理结果后，点击“保存到赛道库”。</div>');
+ $('#lanes').innerHTML=rows.map(laneCardHtml).join('')||(items.length?'<div class="empty">当前筛选下没有赛道。<br>可以把上面的筛选改回「纸类优先」或「全部筛选方法」。</div>':'<div class="empty">当前没有赛道。<br>在词根选品中整理结果后，点击“保存到赛道库”，或者点上面的「手动添加赛道」。</div>');
  observeImages();
 }
-async function refresh(){await window.FavoriteUI.refresh(api);const [lanesOut]=await Promise.all([api('/api/lanes'),loadIdeas()]);items=lanesOut.items;const selected=$('#method').value,methods=new Map();items.forEach(x=>x.filters.filter(f=>['price_floor','high_price_anomaly','low_competition','young_market','dark_horse','improvable','manual_confirm'].includes(f.type)).forEach(f=>methods.set(f.type,f.label)));if(items.some(x=>x.ruleCheck?.status==='fail'))methods.set('rule_failed','新规则未通过');$('#method').innerHTML='<option value="">全部筛选方法</option>'+Array.from(methods).map(([key,label])=>`<option value="${esc(key)}">${esc(label)}</option>`).join('');if(methods.has(selected))$('#method').value=selected;render();}
+async function refresh(){await window.FavoriteUI.refresh(api);const [lanesOut]=await Promise.all([api('/api/lanes'),loadIdeas()]);items=lanesOut.items;const selected=$('#method').value,methods=new Map();items.forEach(x=>x.filters.filter(f=>['price_floor','high_price_anomaly','low_competition','young_market','dark_horse','improvable','manual_confirm'].includes(f.type)).forEach(f=>methods.set(f.type,f.label)));if(items.some(x=>x.ruleCheck?.status==='fail'))methods.set('rule_failed','新规则未通过');if(items.some(x=>x.manualAdd))methods.set('manual_add','手动添加');$('#method').innerHTML='<option value="">全部筛选方法</option>'+Array.from(methods).map(([key,label])=>`<option value="${esc(key)}">${esc(label)}</option>`).join('');if(methods.has(selected))$('#method').value=selected;render();}
 $('#topics').onclick=e=>{const b=e.target.closest('[data-topic]');if(!b)return;selectedIds.clear();topic=b.dataset.topic;syncUrl();render();};
 $('#search').oninput=()=>{selectedIds.clear();render();};$('#method').onchange=()=>{selectedIds.clear();render();};$('#scoreSort').onchange=()=>{selectedIds.clear();render();};$('#paper').onchange=()=>{selectedIds.clear();render();};$('#refresh').onclick=()=>refresh().then(()=>{$('#error').textContent='';}).catch(e=>window.RootFinderFetch.showError($('#error'),'读取失败：',e,refresh));
 $('#lanes').oninput=e=>{if(e.target.dataset.note){drafts.set(e.target.dataset.note,e.target.value);$('#state-'+e.target.dataset.note).textContent='有未保存的备注';}};
 $('#lanes').onclick=async e=>{const b=e.target.closest('[data-delete],[data-save]');if(!b)return;b.disabled=true;$('#error').textContent='';try{if(b.dataset.delete){const kept=ideaIds.has(b.dataset.delete),out=await api('/api/lanes/delete',{id:b.dataset.delete});drafts.delete(b.dataset.delete);await refresh();announce('已从赛道库删除。查询历史中的原始结果仍保留。'+(kept?'它在思路参考库里的条目会保留，并标注「已从赛道库移除」。':''),out.undoId);}else{const id=b.dataset.save,note=$('#note-'+id).value;await api('/api/lanes/note',{id,note});const item=items.find(x=>x.id===id);item.note=note;item.updatedAt=new Date().toISOString();if($('#note-'+id).value===note)drafts.delete(id);$('#state-'+id).textContent=drafts.has(id)?'有未保存的备注':'备注已保存';}}catch(e){$('#error').textContent=e.message;}finally{b.disabled=false;}};
 window.addEventListener('beforeunload',e=>{if(drafts.size||saver.unsaved().length){e.preventDefault();e.returnValue='';}});
-$('#error').textContent='正在读取…';refresh().then(()=>{$('#error').textContent='';}).catch(e=>window.RootFinderFetch.showError($('#error'),'读取失败：',e,refresh));
+
+// ---- 手动添加赛道（2026-12-04）：只写赛道库，不查询、不花点数；缺数据的补全只读本地已有结果 ----
+let manualOpenState=false,manualBusy=false,manualSeq=0,manualTimer=null,manualFillDone=false,manualFillBusy=false;
+function manualInput(){return {keywords:$('#manualKeywords').value,topic:$('#manualTopic').value,note:$('#manualNote').value};}
+function manualMsgHtml(r){const d=ML.describe(r);return `<p><strong>${esc(d.summary)}</strong></p>`+(d.lines.length?`<ul>${d.lines.map(l=>`<li>${esc(l)}</li>`).join('')}</ul>`:'');}
+function setManualOpen(open){manualOpenState=open;$('#manualOpen').setAttribute('aria-expanded',String(open));$('#manualPanel').hidden=!open||view==='ideas';if(open){$('#manualTopics').innerHTML=[...new Set(items.map(x=>x.topic))].sort().map(t=>`<option value="${esc(t)}">`).join('');$('#manualKeywords').focus();manualPreviewSoon(0);}}
+function manualPreviewSoon(ms=400){clearTimeout(manualTimer);manualTimer=setTimeout(manualPreview,ms);}
+async function manualPreview(){
+ const seq=++manualSeq,inp=manualInput(),box=$('#manualPreview'),btn=$('#manualSubmit');
+ if(!ML.countLines(inp.keywords)){box.textContent='';btn.disabled=true;return;}
+ try{const r=await api('/api/lanes/manual-add',{...inp,dryRun:true});if(seq!==manualSeq)return;box.innerHTML=manualMsgHtml(r);btn.disabled=manualBusy||!r.wouldAdd;}
+ catch(e){if(seq!==manualSeq)return;btn.disabled=true;box.innerHTML=`<span class="manual-err">${esc(e.status===404||e.status===405?'服务器还没更新到支持手动添加赛道':e.message)}</span>`;}
+}
+function revealLanes(ids){
+ const want=ids.filter(Boolean);if(!want.length)return;
+ if(view!=='lanes')setView('lanes');
+ if(!filteredItems().some(x=>want.includes(x.id))){topic='';$('#search').value='';$('#method').value='';$('#paper').value='';syncUrl();render();}
+ const el=[...document.querySelectorAll('#lanes [data-id]')].find(n=>want.includes(n.dataset.id));if(!el)return;
+ el.scrollIntoView({block:'center'});el.classList.add('lane-flash');setTimeout(()=>el.classList.remove('lane-flash'),3500);
+}
+$('#manualOpen').onclick=()=>setManualOpen(!manualOpenState);
+$('#manualCancel').onclick=()=>{setManualOpen(false);$('#manualOpen').focus();};
+for(const id of ['#manualKeywords','#manualTopic','#manualNote'])$(id).addEventListener('input',()=>{$('#manualResult').textContent='';$('#manualSubmit').disabled=true;manualPreviewSoon();});
+$('#manualPanel').onsubmit=async e=>{
+ e.preventDefault();if(manualBusy)return;
+ manualBusy=true;manualSeq++;clearTimeout(manualTimer);$('#manualSubmit').disabled=true;$('#manualSubmit').textContent='添加中…';$('#error').textContent='';
+ let out=null;
+ try{out=await api('/api/lanes/manual-add',manualInput());}
+ catch(err){$('#error').textContent='添加失败：'+(err.message||'未知错误')+'（输入的内容还在，可以直接再点一次）';}
+ manualBusy=false;$('#manualSubmit').textContent='添加到赛道库';
+ if(!out){manualPreviewSoon(0);return;}
+ $('#manualPreview').textContent='';$('#manualResult').innerHTML=manualMsgHtml(out);
+ if((out.added||[]).length){$('#manualKeywords').value='';$('#manualNote').value='';}
+ try{await refresh();revealLanes((out.added||[]).length?out.added.map(a=>a.id):(out.existing||[]).map(x=>x.id).slice(0,1));}
+ catch(err){$('#error').textContent='已添加，但刷新赛道列表失败：'+(err.message||'')+'（点右上角「刷新」重试）';}
+ manualPreviewSoon(0);
+};
+async function manualFill(manual){
+ const ids=ML.needFill(items);
+ if(!ids.length){if(manual)announce('没有需要补全的手动添加赛道。');return;}
+ if(manualFillBusy)return;manualFillBusy=true;$('#manualFill').disabled=true;$('#manualFill').textContent='补全中…';   // 自动补全进行中时按钮同样置灰，不会点了没反应
+ try{let filled=0,still=0;for(const c of ML.chunk(ids)){const r=await api('/api/lanes/manual-fill',{ids:c});filled+=r.filled.length;still+=r.stillMissing;}
+  if(filled){await refresh();announce(`已用本地已有的查询结果补全 ${filled} 条手动添加赛道的数据。`+(still?` 还有 ${still} 条本地没有数据，需要先去查询。`:''));}
+  else if(manual)announce('本地还没有这些词的新查询结果。先点卡片上的「去选赛道页查询这个词」，查完回来再点这里。');}
+ catch(e){if(manual)$('#error').textContent='补全失败：'+(e.message||'未知错误');}
+ finally{manualFillBusy=false;$('#manualFill').disabled=false;$('#manualFill').textContent='用本地结果补全';}
+}
+$('#manualFill').onclick=()=>manualFill(true);
+$('#error').textContent='正在读取…';refresh().then(()=>{$('#error').textContent='';if(!manualFillDone){manualFillDone=true;manualFill(false);}}).catch(e=>window.RootFinderFetch.showError($('#error'),'读取失败：',e,refresh));
 
 $('#selectAll').onchange=e=>{selectedIds=new Set(e.target.checked?filteredItems().map(x=>x.id):[]);render();};
 $('#lanes').onchange=e=>{const id=e.target.dataset.select;if(!id)return;if(e.target.checked)selectedIds.add(id);else selectedIds.delete(id);updateSelection();};
@@ -79,6 +130,7 @@ function renderTabs(){
  $('#viewLanesCount').textContent=items.length;$('#viewIdeasCount').textContent=ideasOk?ideas.length:'';
  $('#viewIdeas').title=ideasOk?'':'服务器还没更新到支持思路参考库';$('#viewIdeas').setAttribute('aria-disabled',String(!ideasOk));
  for(const id of ['#laneFilters','#laneBulk','#lanes'])$(id).hidden=view==='ideas';$('#ideaView').hidden=view!=='ideas';
+ {const need=ML.needFill(items).length;$('#manualFillBar').hidden=view==='ideas'||!need;$('#manualFillText').textContent=`有 ${need} 条手动添加的赛道还缺数据（商品 / 搜索量 / 翻译）。去查询之后点右边按钮，会把本地已有的查询结果补进来（不花点数）。`;$('#manualOpen').hidden=view==='ideas';$('#manualPanel').hidden=view==='ideas'||!manualOpenState;}
  $('#search').placeholder=view==='ideas'?'搜索关键词、翻译或思路备注':'搜索赛道或备注';
 }
 function ideaNoteOf(e){const t=saver.latest(e.laneId);return t===null?e.note:t;}
