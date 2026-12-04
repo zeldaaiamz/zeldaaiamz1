@@ -14,7 +14,7 @@ ok('uses LaneScore.valid and strict <50 on result scores', /function belowFiftyR
 ok('posts /api/results/delete-below-score threshold 50 confirm true', /\/api\/results\/delete-below-score/.test(a)&&/threshold:\s*50/.test(a)&&/confirm:\s*true/.test(a));
 ok('success notice has no undoId', /已删除 \$\{out\.deleted\} 条 50 分以下赛道/.test(a)&&!/delete-below-score[\s\S]{0,600}undoId/.test(a));
 ok('delete only pending unsaved (符合条件块), not library lanes', /pendingLanes\(/.test(a)&&!/\/api\/lanes\/delete-below-score/.test(a));
-ok('cache bust app.js del50-res', /app\.js\?v=(?:del50-res-1|near-dup-1|signal-seen-1)/.test(h));
+ok('cache bust app.js del50-res', /app\.js\?v=(?:del50-res-1|near-dup-1|signal-seen-1|loadperf-1)/.test(h));
 
 // 黑马收藏：与高价异常同一 FavoriteUI.button
 ok('helper productFav or equivalent adds FavoriteUI.button for 黑马', /function productFav\(/.test(a)||(/darkHorses[\s\S]{0,400}FavoriteUI\.button/.test(a)));

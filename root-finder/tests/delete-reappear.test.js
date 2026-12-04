@@ -6,7 +6,7 @@ const cloud=fs.readFileSync(path.join(__dirname,'..','cloud.js'),'utf8');
 function grab(start){const s=app.indexOf(start);if(s<0)throw Error('missing '+start);return app.slice(s,app.indexOf('\n',s));}
 function grabUntil(start,end){const s=app.indexOf(start);return app.slice(s,app.indexOf(end,s));}
 const src=[grabUntil('const deleteTombs=','function delBlocked'),grab('function attachResultSource'),grab('function rebuildCurrentFromSnapshot'),grab('function patchSnapshotRecord'),grab('function removeLocalKeywords'),grabUntil('async function deleteResults','\nlist.addEventListener')].join('\n');
-assert(cloud.includes('window.rfDeleteGuard.next()')&&cloud.indexOf('rfDeleteGuard.next()')<cloud.indexOf("api('/api/jobs/state')"),'poll seq taken before fetch');
+{const pi=cloud.indexOf('async poll(');assert(cloud.includes('window.rfDeleteGuard.next()')&&pi>0&&cloud.indexOf('rfDeleteGuard.next()',pi)<cloud.indexOf('this.fetchState()',pi),'poll seq taken before fetch');}  // 2026-12-04：拉取挪进 fetchState（增量合并）
 function assert(c,m){if(!c)throw Error(m);}
 const eq=(a,b,m)=>{if(JSON.stringify(a)!==JSON.stringify(b))throw Error(m+' '+JSON.stringify(a)+' !== '+JSON.stringify(b));};
 function world(){

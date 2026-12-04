@@ -46,3 +46,11 @@
 .fresh-listing .price{color:#9b2418}
 .anomaly-label.fresh-listing-label{color:#9b2418;background:#ffd6d0}
 .product.price-anomaly.fresh-listing{border-color:#c43c2c;background:linear-gradient(#fff1ef,#fff6e9)}
+/* 2026-12-04 待查词根预计花费高亮 + 结果分批显示 */
+.cost-chip{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:600;background:#eef2ee;color:#4d5d54;vertical-align:1px}
+.cost-chip.cost-mid{background:#fff4d6;color:#8a5a00;border:1px solid #f0c75e}
+.cost-chip.cost-high{background:#fde4e1;color:#a1261b;border:1px solid #ef9a90}
+.queue-job.cost-high-job{background:#fff6f5;box-shadow:inset 3px 0 0 #d9473a;padding-left:10px}
+.queue-job.cost-mid-job{background:#fffbef;box-shadow:inset 3px 0 0 #e0a800;padding-left:10px}
+.queue-cost-summary{margin:6px 0 4px;font-size:12px;color:#3b4a42}.queue-cost-summary small{color:#718078}
+.results-more{display:flex;justify-content:center;align-items:center;gap:10px;padding:14px 0 6px;color:#718078;font-size:12px}
