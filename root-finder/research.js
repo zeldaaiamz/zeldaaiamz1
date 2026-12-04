@@ -855,7 +855,7 @@
       el.innerHTML = `
         <div class="rs-job-head"><span class="rs-x" aria-hidden="true">!</span><h2>「${esc(j.keyword)}」${lost ? "调研中断了" : "调研失败"}</h2></div>
         <p>${esc(lost ? "服务器在调研途中重启了，这次任务没跑完，也没有生成报告。" : (j.message || "调研失败。"))}</p>
-        <p class="muted">${lost ? "中断前已调用的接口可能已扣点（通常只是前面几步）。" : `这次已扣：SIF ${esc(sp.sif ?? 0)} 点、Sorftime ${esc(sp.sorftime ?? 0)} 点；没跑的步骤没有扣。`}没有编造任何数据。</p>
+        <p class="muted">${lost ? "中断前已调用的接口可能已扣点（通常只是前面几步）。" : ((Number(sp.sif) || 0) + (Number(sp.sorftime) || 0) > 0 ? `这次已扣：SIF ${esc(sp.sif)} 点、Sorftime ${esc(sp.sorftime)} 点；没跑的步骤没有扣。` : "服务器没记到这次的扣点（中途出错时前面几步可能已扣少量，以 SIF 余额为准）。")}没有编造任何数据。</p>
         <div class="rs-approve-actions"><button type="button" class="rs-run" id="jobRetry">重试（预算内自动跑）</button><button type="button" class="rs-mini" id="jobDismiss">忽略这条</button></div>`;
       $("jobRetry").addEventListener("click", () => { dropJob(view.key); run({ keyword: j.keyword, refresh: !!j.refresh }); });
       $("jobDismiss").addEventListener("click", () => {
